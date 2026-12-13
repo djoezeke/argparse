@@ -1,3 +1,8 @@
+# ===================================================================
+# Copyright © 2025 Sackey Ezekiel Etrue
+# Distributed under the terms of the MIT license.
+# ===================================================================
+
 include(FetchContent)
 
 option(ARGPARSER_USE_SYSTEM_CATCH2 "Use an installed Catch2 instead of FetchContent" OFF)
@@ -20,73 +25,84 @@ endif()
 
 include(Catch)
 
-add_executable(argparse_tests
-    Unittest.test.cpp
-    Golden.test.cpp)
+#--------------------------------------------------------------------
+# Basic Test Configures
+#--------------------------------------------------------------------
 
-target_link_libraries(argparse_tests
-    PRIVATE
-        Argparser::Argparser
-        Catch2::Catch2WithMain)
-
-target_compile_features(argparse_tests PRIVATE cxx_std_17)
-target_compile_definitions(argparse_tests PRIVATE
-    ARGPARSE_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/golden")
-
-if(MSVC)
-    target_compile_options(argparse_tests PRIVATE /W4 /permissive-)
-else()
-    target_compile_options(argparse_tests PRIVATE -Wall -Wextra -Wpedantic)
+# Build Catch2 in C++17 mode to enable C++17 features.
+if(TARGET Catch2)
+    target_compile_features(Catch2 PRIVATE cxx_std_17)
 endif()
 
-catch_discover_tests(argparse_tests
-    PROPERTIES
-        LABELS unit
-        TIMEOUT 60)
+# Add the Catch2 CMake module path so CTest integration works.
+list(APPEND CMAKE_MODULE_PATH "${ARGPARSE_CATCH2_DIR}/extras")
 
-# Link the header from three translation units to catch ODR and multiple
-# definition regressions. This target intentionally has no Catch2 dependency.
-add_executable(argparse_multi_tu
-    multi_tu/main.cpp
-    multi_tu/a.cpp
-    multi_tu/b.cpp)
+# Include Catch2 helper functions.
+include(Catch)
 
-target_link_libraries(argparse_multi_tu PRIVATE Argparser::Argparser)
-target_compile_features(argparse_multi_tu PRIVATE cxx_std_17)
+# Ensure that Catch2 sources and headers are not analyzed by any tools.
+set_target_properties(Catch2 PROPERTIES COMPILE_OPTIONS "" EXPORT_COMPILE_COMMANDS OFF UNITY_BUILD ON UNITY_BUILD_BATCH_SIZE 256)
+set_target_properties(Catch2WithMain PROPERTIES EXPORT_COMPILE_COMMANDS OFF)
+get_target_property(CATCH2_INCLUDE_DIRS Catch2 INTERFACE_INCLUDE_DIRECTORIES)
+target_include_directories(Catch2 SYSTEM INTERFACE ${CATCH2_INCLUDE_DIRS})
 
-if(MSVC)
-    target_compile_options(argparse_multi_tu PRIVATE /W4 /permissive-)
-else()
-    target_compile_options(argparse_multi_tu PRIVATE -Wall -Wextra -Wpedantic)
-endif()
+#--------------------------------------------------------------------
+# Add Test Function
+#--------------------------------------------------------------------
 
-add_test(NAME argparse_multi_tu COMMAND argparse_multi_tu)
-set_tests_properties(argparse_multi_tu PROPERTIES
-    LABELS unit
-    TIMEOUT 30)
+# add a new target which is a test
+# example: argparse_add_test(main-tests tests/Main.test.cpp Argparse::Argparse)
+function(argparse_add_test target)
+    cmake_parse_arguments(THIS "" "" "SOURCES;DEPENDS" ${ARGN})
 
-if(ARGPARSER_BUILD_BENCHMARKS)
-    add_executable(argparse_benchmarks
-        Benchmarks.test.cpp)
+    if(NOT THIS_SOURCES)
+        message(FATAL_ERROR "argparse_add_test(${target}) requires SOURCES")
+    endif()
 
-    target_link_libraries(argparse_benchmarks
-        PRIVATE
-            Argparser::Argparser
-            Catch2::Catch2WithMain)
+    # set a source group for the source files
+    source_group("" FILES ${THIS_SOURCES})
 
-    target_compile_features(argparse_benchmarks PRIVATE cxx_std_17)
+    # create the target
+    add_executable(${target} ${THIS_SOURCES})
 
+    target_include_directories(${target} PRIVATE ${ARGPARSE_INCLUDE_BUILD_DIR})
+
+    # set the target's folder (for IDEs that support it, e.g. Visual Studio)
+    set_target_properties(${target} PROPERTIES FOLDER "Tests")
+
+    set_target_properties(${target} PROPERTIES
+        VS_DEBUGGER_WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} # set the Visual Studio startup path for debugging
+        VS_DEBUGGER_COMMAND_ARGUMENTS "-b" # Break into debugger
+
+        XCODE_GENERATE_SCHEME ON # Required to set arguments
+        XCODE_SCHEME_ARGUMENTS "-b" # Break into debugger
+    )
+
+    # link the target to its dependencies
+    target_link_libraries(${target} PRIVATE ${THIS_DEPENDS} Catch2::Catch2WithMain)
+
+    # Delay test registration when cross compiling to avoid running crosscompiled app on host OS
+    if(CMAKE_CROSSCOMPILING)
+        set(CMAKE_CATCH_DISCOVER_TESTS_DISCOVERY_MODE PRE_TEST)
+    endif()
+
+    # Enable support for UTF-8 characters in source code
     if(MSVC)
-        target_compile_options(argparse_benchmarks PRIVATE /W4 /permissive-)
-    else()
-        target_compile_options(argparse_benchmarks PRIVATE -Wall -Wextra -Wpedantic)
+        target_compile_options(${target} PRIVATE /utf-8)
     endif()
 
-    if(ARGPARSER_RUN_BENCHMARKS)
-        add_test(NAME argparse_benchmarks
-            COMMAND argparse_benchmarks "[!benchmark]" --benchmark-samples 20)
-        set_tests_properties(argparse_benchmarks PROPERTIES
-            LABELS benchmark
-            TIMEOUT 300)
-    endif()
-endif()
+    # Add the test
+    catch_discover_tests(${target} WORKING_DIRECTORY ${CMAKE_CURRENT_LIST_DIR})
+endfunction()
+
+#--------------------------------------------------------------------
+# Manually or Recursively add Tests
+#--------------------------------------------------------------------
+
+file(GLOB CPP_TEST_SRC CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/*.test.cpp")
+argparse_add_test(argparse-cpp-tests
+    SOURCES ${CPP_TEST_SRC}
+    DEPENDS Argparse::Argparse
+)
+
+# ===================================================================

@@ -19,8 +19,8 @@
  *    rejected immediately.
  */
 
-#ifndef DJOEZEKE_ARGPARSE_H
-#define DJOEZEKE_ARGPARSE_H
+#ifndef DJOEZEKE_ARGPARSE_ARGPARSE_H
+#define DJOEZEKE_ARGPARSE_ARGPARSE_H
 
 // clang-format off
 
@@ -52,8 +52,8 @@
 // clang-format on
 
 #include <algorithm>
-#include <charconv>
 #include <cctype>
+#include <charconv>
 #include <cstddef>
 #include <cstdlib>
 #include <deque>
@@ -76,17 +76,17 @@
 #include <vector>
 
 #if defined(_WIN32)
-    #ifndef NOMINMAX
-        #define NOMINMAX
-    #endif
-    #ifndef WIN32_LEAN_AND_MEAN
-        #define WIN32_LEAN_AND_MEAN
-    #endif
-    #include <io.h>
-    #include <windows.h>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <io.h>
+#include <windows.h>
 #else
-    #include <sys/ioctl.h>
-    #include <unistd.h>
+#include <sys/ioctl.h>
+#include <unistd.h>
 #endif
 
 namespace argparse
@@ -177,7 +177,7 @@ namespace argparse
     {
     public:
         explicit UnknownSubcommandError(const std::string &token,
-                                       const std::string &message)
+                                        const std::string &message)
             : ParseError(message, ErrorCode::UnknownSubcommand), m_Token(token) {}
 
         /** @brief Returns the unrecognized subcommand token. */
@@ -210,22 +210,38 @@ namespace argparse
     {
         switch (code)
         {
-        case ErrorCode::None: return "none";
-        case ErrorCode::Usage: return "usage";
-        case ErrorCode::Parse: return "parse";
-        case ErrorCode::UnknownOption: return "unknown-option";
-        case ErrorCode::UnknownPositional: return "unknown-positional";
-        case ErrorCode::UnknownSubcommand: return "unknown-subcommand";
-        case ErrorCode::MissingValue: return "missing-value";
-        case ErrorCode::MissingRequired: return "missing-required";
-        case ErrorCode::InvalidChoice: return "invalid-choice";
-        case ErrorCode::InvalidValue: return "invalid-value";
-        case ErrorCode::MutuallyExclusive: return "mutually-exclusive";
-        case ErrorCode::DependencyMissing: return "dependency-missing";
-        case ErrorCode::InvalidRegistration: return "invalid-registration";
-        case ErrorCode::HelpRequested: return "help-requested";
-        case ErrorCode::Conversion: return "conversion";
-        case ErrorCode::Io: return "io";
+        case ErrorCode::None:
+            return "none";
+        case ErrorCode::Usage:
+            return "usage";
+        case ErrorCode::Parse:
+            return "parse";
+        case ErrorCode::UnknownOption:
+            return "unknown-option";
+        case ErrorCode::UnknownPositional:
+            return "unknown-positional";
+        case ErrorCode::UnknownSubcommand:
+            return "unknown-subcommand";
+        case ErrorCode::MissingValue:
+            return "missing-value";
+        case ErrorCode::MissingRequired:
+            return "missing-required";
+        case ErrorCode::InvalidChoice:
+            return "invalid-choice";
+        case ErrorCode::InvalidValue:
+            return "invalid-value";
+        case ErrorCode::MutuallyExclusive:
+            return "mutually-exclusive";
+        case ErrorCode::DependencyMissing:
+            return "dependency-missing";
+        case ErrorCode::InvalidRegistration:
+            return "invalid-registration";
+        case ErrorCode::HelpRequested:
+            return "help-requested";
+        case ErrorCode::Conversion:
+            return "conversion";
+        case ErrorCode::Io:
+            return "io";
         }
         return "unknown";
     }
@@ -1866,7 +1882,8 @@ namespace argparse
             stream << "```sh\n$ " << example.command << "\n```\n";
             if (!example.description.empty())
             {
-                stream << "\n" << example.description << "\n";
+                stream << "\n"
+                       << example.description << "\n";
             }
             stream << "\n";
         }
@@ -4902,7 +4919,7 @@ namespace argparse
 
 } // namespace argparse
 
-#endif // DJOEZEKE_ARGPARSE_H
+#endif // DJOEZEKE_ARGPARSE_ARGPARSE_H
 
 /**
  * LICENSE: MIT License
