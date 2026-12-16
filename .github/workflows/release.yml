@@ -1,0 +1,94 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    name: Package (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            os: ubuntu-latest
+            cxx: g++
+            archive: tar.gz
+          - name: Windows
+            os: windows-latest
+            cxx: ""
+            archive: zip
+          - name: macOS
+            os: macos-latest
+            cxx: clang++
+            archive: tar.gz
+
+    env:
+      CXX: ${{ matrix.cxx }}
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Configure
+        shell: bash
+        run: >-
+          cmake -S . -B build
+          -DARGPARSER_BUILD_TESTS=ON
+          -DARGPARSER_BUILD_BENCHMARKS=OFF
+          -DARGPARSER_BUILD_EXAMPLES=ON
+          -DARGPARSER_ENABLE_INSTALL=ON
+          -DCMAKE_BUILD_TYPE=Release
+
+      - name: Verify tag matches project version
+        shell: bash
+        run: |
+          version="$(sed -n 's/^set(CPACK_PACKAGE_VERSION "\([^"]*\)".*/\1/p' build/CPackConfig.cmake | head -n 1)"
+          test -n "$version"
+          test "v$version" = "$GITHUB_REF_NAME"
+
+      - name: Build
+        shell: bash
+        run: cmake --build build --config Release --parallel
+
+      - name: Run tests
+        shell: bash
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Create CPack archive
+        shell: bash
+        run: cpack --config build/CPackConfig.cmake -C Release
+
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: argparse-${{ matrix.name }}
+          path: build/*.${{ matrix.archive }}
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download packages
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: >-
+          gh release create "$GITHUB_REF_NAME" release-assets/*
+          --verify-tag
+          --generate-notes
+          --title "$GITHUB_REF_NAME"

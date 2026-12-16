@@ -59,6 +59,16 @@ cmake --build build
 cmake --install build --prefix ./install
 ```
 
+Create a native CPack archive:
+
+```sh
+cpack --config build/CPackConfig.cmake
+```
+
+Linux and macOS produce a TGZ archive; Windows produces a ZIP archive. The
+archive contains the public headers, CMake package configuration, license, and
+README.
+
 ```cmake
 find_package(Argparser CONFIG REQUIRED)
 target_link_libraries(your_app PRIVATE Argparser::Argparser)
@@ -68,7 +78,7 @@ CMake options:
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `ARGPARSER_BUILD_TESTS` | `OFF` | Build the Catch2 unit tests, golden tests, and multi-TU test. |
+| `ARGPARSER_BUILD_TESTS` | `OFF` | Build the Catch2 unit tests. |
 | `ARGPARSER_BUILD_BENCHMARKS` | `ON` | Build the Catch2 microbenchmark executable when tests are enabled. |
 | `ARGPARSER_RUN_BENCHMARKS` | `OFF` | Register a short benchmark pass with CTest. |
 | `ARGPARSER_BUILD_EXAMPLES` | `OFF` | Build `examples/Demo.cpp`. |
@@ -1087,16 +1097,13 @@ ctest --test-dir build --output-on-failure
 
 The suite includes:
 
-- `argparse_tests` - 84 unit test cases and 462 assertions covering argument
+- `argparse_tests` - the Catch2 unit test suite covering argument
   registration, stable references, positional assignment, token syntax,
   actions, precedence, validation, groups, dependencies, subcommands,
   `parse_known_args`, non-throwing parsing, namespace conversions, help
   formatting, completion, and environment handling.
-- `argparse_golden_tests` - golden-file checks for plain help, help with hidden
-  arguments, usage output, and Markdown help. Expected files live in
-  `tests/golden/`.
-- `argparse_multi_tu` - links multiple translation units that include the
-  header and verifies parsing still works.
+- `argparse_benchmarks` - the optional Catch2 microbenchmark executable when
+  `ARGPARSER_BUILD_BENCHMARKS=ON`.
 
 Run the benchmark executable directly:
 

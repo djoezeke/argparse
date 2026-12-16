@@ -10,7 +10,7 @@
 # add a new target which is an example
 # example: argparse_add_example(main-examples
 #                     SOURCES example.cpp
-#                     DEPENDS Argparse::Argparse)
+#                     DEPENDS argparse)
 function(argparse_add_example target)
 
     # parse the arguments
@@ -28,8 +28,6 @@ function(argparse_add_example target)
 
     # create the target
     add_executable(${target} ${THIS_SOURCES})
-
-    target_include_directories(${target} PRIVATE ${ARGPARSE_INCLUDE_BUILD_DIR})
 
     # set the target's folder (for IDEs that support it, e.g. Visual Studio)
     set_target_properties(${target} PROPERTIES FOLDER "Examples")
@@ -49,5 +47,9 @@ endfunction()
 #--------------------------------------------------------------------
 # Manually or Recursively add Examples
 #--------------------------------------------------------------------
+
+argparse_add_example(argparse-demo
+    SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/Demo.cpp"
+    DEPENDS argparse)
 
 # ===================================================================

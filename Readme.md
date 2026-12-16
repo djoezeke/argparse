@@ -189,6 +189,16 @@ cmake --build build
 cmake --install build --prefix ./install
 ```
 
+Create a native CPack archive after configuring with installation enabled:
+
+```sh
+cpack --config build/CPackConfig.cmake
+```
+
+Linux and macOS produce a TGZ archive; Windows produces a ZIP archive. The
+archive contains the public headers, CMake package configuration, license, and
+README.
+
 Project options:
 
 - `ARGPARSER_BUILD_TESTS=ON|OFF`
@@ -644,15 +654,13 @@ ctest --test-dir build --output-on-failure
 
 This runs:
 
-- `argparse_tests` - 84 unit test cases and 462 assertions covering
+- `argparse_tests` - the Catch2 unit test suite covering
   registration, stable references, positionals, token syntax, actions,
   precedence, validation, groups, dependencies, subcommands, known-argument
   parsing, non-throwing parsing, namespace conversion, help formatting,
   completion, and environment handling.
-- `argparse_golden_tests` - pinned plain help, hidden help, usage, and Markdown
-  output.
-- `argparse_multi_tu` - verifies that the header can be included from multiple
-  translation units and linked into one program.
+- `argparse_benchmarks` - the optional Catch2 microbenchmark executable when
+  `ARGPARSER_BUILD_BENCHMARKS=ON`.
 
 Run the Catch2 microbenchmarks:
 

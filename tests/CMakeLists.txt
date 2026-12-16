@@ -25,35 +25,18 @@ endif()
 
 include(Catch)
 
-#--------------------------------------------------------------------
-# Basic Test Configures
-#--------------------------------------------------------------------
-
-# Build Catch2 in C++17 mode to enable C++17 features.
+# Build tests with the same language level promised by the library.
 if(TARGET Catch2)
     target_compile_features(Catch2 PRIVATE cxx_std_17)
 endif()
 
-# Add the Catch2 CMake module path so CTest integration works.
-list(APPEND CMAKE_MODULE_PATH "${ARGPARSE_CATCH2_DIR}/extras")
+if(CMAKE_CROSSCOMPILING)
+    set(CMAKE_CATCH_DISCOVER_TESTS_DISCOVERY_MODE PRE_TEST)
+endif()
 
-# Include Catch2 helper functions.
-include(Catch)
-
-# Ensure that Catch2 sources and headers are not analyzed by any tools.
-set_target_properties(Catch2 PROPERTIES COMPILE_OPTIONS "" EXPORT_COMPILE_COMMANDS OFF UNITY_BUILD ON UNITY_BUILD_BATCH_SIZE 256)
-set_target_properties(Catch2WithMain PROPERTIES EXPORT_COMPILE_COMMANDS OFF)
-get_target_property(CATCH2_INCLUDE_DIRS Catch2 INTERFACE_INCLUDE_DIRECTORIES)
-target_include_directories(Catch2 SYSTEM INTERFACE ${CATCH2_INCLUDE_DIRS})
-
-#--------------------------------------------------------------------
-# Add Test Function
-#--------------------------------------------------------------------
-
-# add a new target which is a test
-# example: argparse_add_test(main-tests tests/Main.test.cpp Argparse::Argparse)
+# Add a new Catch2 test target.
 function(argparse_add_test target)
-    cmake_parse_arguments(THIS "" "" "SOURCES;DEPENDS" ${ARGN})
+    cmake_parse_arguments(THIS "NO_DISCOVERY" "" "SOURCES;DEPENDS" ${ARGN})
 
     if(NOT THIS_SOURCES)
         message(FATAL_ERROR "argparse_add_test(${target}) requires SOURCES")
@@ -65,12 +48,8 @@ function(argparse_add_test target)
     # create the target
     add_executable(${target} ${THIS_SOURCES})
 
-    target_include_directories(${target} PRIVATE ${ARGPARSE_INCLUDE_BUILD_DIR})
-
-    # set the target's folder (for IDEs that support it, e.g. Visual Studio)
-    set_target_properties(${target} PROPERTIES FOLDER "Tests")
-
     set_target_properties(${target} PROPERTIES
+        FOLDER "Tests"
         VS_DEBUGGER_WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} # set the Visual Studio startup path for debugging
         VS_DEBUGGER_COMMAND_ARGUMENTS "-b" # Break into debugger
 
@@ -78,31 +57,33 @@ function(argparse_add_test target)
         XCODE_SCHEME_ARGUMENTS "-b" # Break into debugger
     )
 
-    # link the target to its dependencies
     target_link_libraries(${target} PRIVATE ${THIS_DEPENDS} Catch2::Catch2WithMain)
-
-    # Delay test registration when cross compiling to avoid running crosscompiled app on host OS
-    if(CMAKE_CROSSCOMPILING)
-        set(CMAKE_CATCH_DISCOVER_TESTS_DISCOVERY_MODE PRE_TEST)
-    endif()
 
     # Enable support for UTF-8 characters in source code
     if(MSVC)
         target_compile_options(${target} PRIVATE /utf-8)
     endif()
 
-    # Add the test
-    catch_discover_tests(${target} WORKING_DIRECTORY ${CMAKE_CURRENT_LIST_DIR})
+    if(NOT THIS_NO_DISCOVERY)
+        catch_discover_tests(${target}
+            WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+    endif()
 endfunction()
 
-#--------------------------------------------------------------------
-# Manually or Recursively add Tests
-#--------------------------------------------------------------------
+argparse_add_test(argparse_tests
+    SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/units/Unittest.test.cpp"
+    DEPENDS argparse)
 
-file(GLOB CPP_TEST_SRC CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/*.test.cpp")
-argparse_add_test(argparse-cpp-tests
-    SOURCES ${CPP_TEST_SRC}
-    DEPENDS Argparse::Argparse
-)
+if(ARGPARSER_BUILD_BENCHMARKS)
+    argparse_add_test(argparse_benchmarks
+        NO_DISCOVERY
+        SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/units/Benchmarks.test.cpp"
+        DEPENDS argparse)
 
-# ===================================================================
+    if(ARGPARSER_RUN_BENCHMARKS)
+        catch_discover_tests(argparse_benchmarks
+            TEST_SPEC "[!benchmark]"
+            EXTRA_ARGS --benchmark-samples 10
+            WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+    endif()
+endif()
