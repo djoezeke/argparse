@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Ubuntu GCC
+            os: ubuntu-latest
+            cxx: g++
+          - name: Ubuntu Clang
+            os: ubuntu-latest
+            cxx: clang++
+          - name: Windows MSVC
+            os: windows-latest
+            cxx: ""
+          - name: macOS AppleClang
+            os: macos-latest
+            cxx: clang++
+
+    env:
+      CXX: ${{ matrix.cxx }}
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Configure
+        shell: bash
+        run: >-
+          cmake -S . -B build
+          -DARGPARSER_BUILD_TESTS=ON
+          -DARGPARSER_BUILD_BENCHMARKS=OFF
+          -DARGPARSER_BUILD_EXAMPLES=ON
+          -DARGPARSER_ENABLE_INSTALL=ON
+          -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        shell: bash
+        run: cmake --build build --config Release --parallel
+
+      - name: Run tests
+        shell: bash
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Install package
+        shell: bash
+        run: cmake --install build --config Release --prefix "$GITHUB_WORKSPACE/stage"
+
+      - name: Configure package consumer
+        shell: bash
+        run: >-
+          cmake -S tests/package -B package-consumer
+          -DCMAKE_PREFIX_PATH="$GITHUB_WORKSPACE/stage"
+          -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build package consumer
+        shell: bash
+        run: cmake --build package-consumer --config Release --parallel
+
+      - name: Run package consumer
+        shell: bash
+        run: ctest --test-dir package-consumer -C Release --output-on-failure

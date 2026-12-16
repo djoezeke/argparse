@@ -1,7 +1,6 @@
 <p align="center"><h1 align="center">ARGPARSER</h1></p>
 <p align="center">
-  <em><code>Modern C/C++ Argument Parser.
-</code></em>
+  <em><code>Modern C/C++ Argument Parser.</code></em>
 </p>
 <p align="center">
   <img src="https://img.shields.io/github/license/djoezeke/argparser?style=default&logo=opensourceinitiative&logoColor=white&color=0080ff" alt="license">
@@ -9,84 +8,173 @@
   <img src="https://img.shields.io/github/languages/top/djoezeke/argparser?style=default&color=0080ff" alt="repo-top-language">
   <img src="https://img.shields.io/github/languages/count/djoezeke/argparser?style=default&color=0080ff" alt="repo-language-count">
 </p>
-<p align="center"><!-- default option, no dependency badges. -->
-</p>
 <br>
+
+**Version 0.2.0** - a genuine single-header C++17 command line parser with a
+Python `argparse`-style API, stable registration references, predictable value
+precedence, non-throwing parsing support, and completion for four shells.
 
 <details><summary>Table of Contents</summary>
 
-- [📍 Overview](#-overview)
-- [✨ Features](#-features)
-- [🚀 Getting Started](#-getting-started)
-  - [☑️ Prerequisites](#-prerequisites)
-  - [⚙️ Installation](#-installation)
-  - [🤖 Usage](#🤖-usage)
-  - [🧪 Testing](#🧪-testing)
-- [🔰 Contributing](#-contributing)
-- [🙌 Acknowledgments](#-acknowledgments)
-- [📃 License](#-license)
+- [Overview](#-overview)
+- [What changed in 0.2.0](#-what-changed-in-020)
+- [Features](#-features)
+- [Getting Started](#-getting-started)
+  - [Prerequisites](#-prerequisites)
+  - [Installation](#-installation)
+  - [Quick start](#-quick-start)
+- [Argument model](#argument-model)
+- [Parsing modes](#parsing-modes)
+- [Value precedence](#value-precedence)
+- [Typed access](#typed-access)
+- [Validation and relationships](#validation-and-relationships)
+- [Subcommands](#subcommands)
+- [Help formatting](#help-formatting)
+- [Shell completion](#shell-completion)
+- [Testing and benchmarks](#-testing-and-benchmarks)
+- [Documentation](#-documentation)
+- [Contributing](#-contributing)
+- [License](#-license)
 
 </details>
 
 ## 📍 Overview
 
-`Argparser` is a single-file, header-only C++ argument parsing library inspired by Python's `argparse`.
-It offers a modern and intuitive API for declaring arguments with `add_argument(...)`, parsing CLI input, and printing help text.
+`Argparser` is a header-only C++17 argument parsing library inspired by Python's
+`argparse`. Declare arguments with `add_argument(...)`, parse a command line,
+validate values, and render help without adding a build dependency or a
+compiled library.
+
+The canonical header is `include/argparse/argparse.h`. A forwarding header,
+`include/argparse.h`, supports the traditional include spelling. Every function
+is `inline`, so the header can be included from any number of translation
+units.
+
+The complete usage guide lives in [docs/README.md](docs/README.md).
+[examples/Demo.cpp](examples/Demo.cpp) is a runnable program that exercises
+options, validation, help formatting, and subcommands.
+
+## ✨ What changed in 0.2.0
+
+- **Real header-only support.** All out-of-class definitions are `inline`, and
+  a dedicated multi-translation-unit test guards the guarantee.
+- **Stable references.** Arguments, groups, and help sections are stored in
+  `std::deque`, so a reference returned by `add_argument()`,
+  `add_argument_group()`, or `add_section()` remains valid after later
+  registrations.
+- **One value model.** Values are resolved as CLI > environment > explicit
+  default > action default. Implicit values apply only when an option is present
+  without a value.
+- **Permissive and non-throwing parsing.** `parse_known_args()` captures unknown
+  options and positionals, while `try_parse_args()` and
+  `try_parse_known_args()` return a `ParseResult` instead of throwing.
+- **Strong `Nargs` type.** `.nargs(2)`, `.nargs(Nargs::exactly(2))`,
+  `.nargs('?')`, `.nargs('*')`, and `.nargs('+')` are all supported without
+  ambiguity.
+- **Richer namespace access.** `get<T>()`, `getlist<T>()`, `get_if<T>()`,
+  `get_or<T>()`, `std::string_view`, `const char *`, optional values, and enum
+  conversion are available.
+- **Correct positional semantics.** Positionals record occurrences, derive
+  requiredness from `nargs`, accept scalar defaults, and can be made optional
+  with `.required(false)`.
+- **Complete help system.** Synthesized usage, `--help-all`, Markdown and
+  Compact formats, section sorting, ANSI-aware width calculations, themes, and
+  `NO_COLOR`/`CLICOLOR`/`CLICOLOR_FORCE` handling.
+- **Completion for Bash, Zsh, Fish, and PowerShell**, excluding hidden
+  arguments.
+- **Stable diagnostics.** `ErrorCode`, `error_code_name()`, and
+  `format_error()` make failures machine-classifiable and presentation-ready.
+- **Expanded quality suite.** 84 unit test cases, golden help/usage tests, a
+  multi-TU link test, and adversarial microbenchmarks.
 
 ## ✨ Features
 
-- Header-only C++17 (single include)
-- Python-style `add_argument` API
-- Positional + optional arguments
-- Actions: `store_true`, `store_false`, `append`, `count`
-- Default values, required args, and formatted help messages
-- Subcommands via `add_subcommand(...)`
-- Unknown argument capture via `parse_known_args(...)`
-- Environment fallback values via `.env("NAME")`
-- Better negative-number handling (`-42`, `-3.14`) as values
+- Single-header C++17 implementation with no compiled library
+- Python-style `add_argument` API with positional and optional arguments
+- Short aliases, long aliases, clusters, attached values, and `--` termination
+- Actions: `store`, `store_true`, `store_false`, `append`, `count`, `help`,
+  `help_all`
+- Python-style `nargs` patterns (`?`, `*`, `+`), fixed counts, and ranges
+- Typed defaults, implicit values, and environment fallbacks
+- Choices, composable custom validators, and built-in filesystem/numeric
+  validators
+- Mutually exclusive groups, required groups, and explicit cardinality
+- Dependencies, conflicts, and all-of requirements
+- Nested subcommands with aliases, required/default dispatch, and dedicated
+  unknown-subcommand errors
+- Unknown option and positional capture via `parse_known_args(...)`
+- Non-throwing `try_parse_args(...)` / `try_parse_known_args(...)`
+- Typed namespace access and stable parsed values
+- Customizable help with sections, tables, examples, colors, themes, and four
+  output formats
+- Shell completion generation for Bash, Zsh, Fish, and PowerShell
+- Catch2 unit tests, golden output tests, multi-TU verification, and
+  microbenchmarks
 
-Argparser distinguishes 3 different types of arguments:
+### Argument model
 
-| Type    | Functin   | Description                                                             |
-| ------- | --------- | ----------------------------------------------------------------------- |
-| `arg`   | add_arg   | named positional arguments (e.g. file)                                  |
-| `flag`  | add_flag  | a boolean argument that is by default false (e.g. --verbose)            |
-| `kwarg` | add_kwarg | keyworded-arguments that require a key and a value, (e.g. --variable=5) |
+An argument is positional when its first name does not begin with `-`. It is
+optional when its first name begins with `-`.
 
-### 📝 Supported Syntax
+| Kind | Example | Destination | Notes |
+| --- | --- | --- | --- |
+| Positional | `add_argument("input")` | `input` | Required when `nargs` minimum is greater than zero. |
+| Long option | `add_argument("--output-file")` | `output_file` | The last long alias wins; dashes become underscores. |
+| Short option | `add_argument("-v")` | `v` | Short names must be exactly two characters. |
+| Aliased option | `add_argument("-o", "--output-file")` | `output_file` | All aliases refer to one destination. |
 
+Positional destinations keep their name verbatim. Optional destinations are
+derived from the last long alias, or from the first short alias when no long
+alias exists, with `-` replaced by `_`.
+
+### Supported syntax
+
+```text
+--verbose
+--output=result.txt
+--output result.txt
+-o result.txt
+-oresult.txt
+-vvvo result.txt
+-- --not-an-option
 ```
---help --verbose --input=file.txt
--hvi=file.txt
--h --verbose -i file.txt
---long value
-```
+
+- Long options accept a separate value or an inline value after `=`.
+- Short clusters are parsed left to right until an option that takes a value is
+  encountered; the remainder of that token becomes the value.
+- `-n=5` is accepted and stores `5`.
+- Negative numeric tokens such as `-42`, `-3.14`, and `-1e6` are values, not
+  options.
+- Inline values on flags (`--verbose=yes`) are rejected.
+- An option-like token terminates value collection; use `--option=-value`,
+  `.allow_hyphen_values()`, or `--` when a value must begin with `-`.
 
 ## 🚀 Getting Started
 
 ### ☑️ Prerequisites
 
-| Compiler | Min Version |
-| :------: | :---------: |
-| GNU G++  |     13      |
-|  Clang   |     17      |
+A C++17 compiler is required. The test suite, examples, and benchmarks are
+verified with GCC 16.2 (MinGW-w64, UCRT) on Windows. Newer GCC, Clang, and MSVC
+releases are expected to work; older compilers have not been tested.
 
 ### ⚙️ Installation
 
-To use Argparser in your project, include the single header:
+With `include/` on the include path, either spelling works:
 
 ```cpp
-#include "argparser.hpp"
+#include <argparse/argparse.h>
+// or
+#include <argparse.h>
 ```
 
-With CMake (as subdirectory):
+With CMake as a subdirectory:
 
 ```cmake
-add_subdirectory(path/to/argparser)
+add_subdirectory(path/to/argparse)
 target_link_libraries(your_app PRIVATE Argparser::Argparser)
 ```
 
-With CMake (installed package):
+With an installed package:
 
 ```cmake
 find_package(Argparser CONFIG REQUIRED)
@@ -101,227 +189,565 @@ cmake --build build
 cmake --install build --prefix ./install
 ```
 
-Configure project options:
+Create a native CPack archive after configuring with installation enabled:
 
-- `ARGPARSER_BUILD_EXAMPLES=ON|OFF`
+```sh
+cpack --config build/CPackConfig.cmake
+```
+
+Linux and macOS produce a TGZ archive; Windows produces a ZIP archive. The
+archive contains the public headers, CMake package configuration, license, and
+README.
+
+Project options:
+
 - `ARGPARSER_BUILD_TESTS=ON|OFF`
+- `ARGPARSER_BUILD_BENCHMARKS=ON|OFF`
+- `ARGPARSER_RUN_BENCHMARKS=ON|OFF`
+- `ARGPARSER_BUILD_EXAMPLES=ON|OFF`
 - `ARGPARSER_ENABLE_INSTALL=ON|OFF`
-- `ARGPARSER_ENABLE_DOXYGEN=ON|OFF`
+- `ARGPARSER_USE_SYSTEM_CATCH2=ON|OFF`
+- `ARGPARSER_CATCH2_SOURCE_DIR=<path>`
 
-### 🤖 Usage
-
-<!--
-*    [Quick Start](#quick-start)
-     *    [Positional Arguments](#positional-arguments)
-     *    [Optional Arguments](#optional-arguments)
-          *    [Requiring optional arguments](#requiring-optional-arguments)
-          *    [Accessing optional arguments without default values](#accessing-optional-arguments-without-default-values)
-          *    [Deciding if the value was given by the user](#deciding-if-the-value-was-given-by-the-user)
-          *    [Joining values of repeated optional arguments](#joining-values-of-repeated-optional-arguments)
-          *    [Repeating an argument to increase a value](#repeating-an-argument-to-increase-a-value)
-          *    [Mutually Exclusive Group](#mutually-exclusive-group)
-     *    [Storing values into variables](#store-into)
-     *    [Negative Numbers](#negative-numbers)
-     *    [Combining Positional and Optional Arguments](#combining-positional-and-optional-arguments)
-     *    [Printing Help](#printing-help)
-     *    [Adding a description and an epilog to help](#adding-a-description-and-an-epilog-to-help)
-     *    [List of Arguments](#list-of-arguments)
-     *    [Compound Arguments](#compound-arguments)
-     *    [Converting to Numeric Types](#converting-to-numeric-types)
-     *    [Default Arguments](#default-arguments)
-     *    [Gathering Remaining Arguments](#gathering-remaining-arguments)
-     *    [Parent Parsers](#parent-parsers)
-     *    [Subcommands](#subcommands)
-     *    [Getting Argument and Subparser Instances](#getting-argument-and-subparser-instances)
-     *    [Parse Known Args](#parse-known-args)
-     *    [Hidden argument and alias](#hidden-argument-alias)
-     *    [ArgumentParser in bool Context](#argumentparser-in-bool-context)
-     *    [Custom Prefix Characters](#custom-prefix-characters)
-     *    [Custom Assignment Characters](#custom-assignment-characters)
-*    [Further Examples](#further-examples)
-     *    [Construct a JSON object from a filename argument](#construct-a-json-object-from-a-filename-argument)
-     *    [Positional Arguments with Compound Toggle Arguments](#positional-arguments-with-compound-toggle-arguments)
-     *    [Restricting the set of values for an argument](#restricting-the-set-of-values-for-an-argument)
-     *    [Using `option=value` syntax](#using-optionvalue-syntax)
-     *    [Advanced usage formatting](#advanced-usage-formatting)
-*    [Developer Notes](#developer-notes)
-     *    [Copying and Moving](#copying-and-moving)
-*    [CMake Integration](#cmake-integration)
-*    [Building, Installing, and Testing](#building-installing-and-testing)
-*    [Supported Toolchains](#supported-toolchains)
-*    [Contributing](#contributing)
-*    [License](#license)
--->
+### 🤖 Quick start
 
 ```cpp
-#include "argparser.hpp"
+#include <argparse/argparse.h>
 
-int main(int argc, char **argv) {
-   argparser::ArgumentParser parser("sample", "Python-style argparse for C++");
-   parser.add_argument("input").help("input file");
-   parser.add_argument("-v", "--verbose").action("store_true");
-   parser.add_argument("-n", "--number").default_value(1);
+#include <iostream>
+#include <string>
 
-   try {
-      const auto& ns = parser.parse_args(argc, argv);
-      auto input = ns.get<std::string>("input");
-      auto verbose = ns.get<bool>("verbose");
-      auto number = ns.get<int>("number");
-      (void)input; (void)verbose; (void)number;
-   } catch (const argparser::HelpError&) {
-      parser.print_help();
-   }
+int main(int argc, char **argv)
+{
+    argparse::ArgumentParser parser(
+        "sample",
+        "Python-style argparse for C++",
+        "Run with --help for the full option list.");
 
-   return 0;
+    parser.add_argument("input").help("Input file.");
+    parser.add_argument("-v", "--verbose")
+        .action("store_true")
+        .help("Enable verbose output.");
+    parser.add_argument("-n", "--number")
+        .default_value(1)
+        .help("Number of iterations.");
+
+    try
+    {
+        const auto &args = parser.parse_args(argc, argv);
+
+        const std::string input = args.get<std::string>("input");
+        const bool verbose = args.get<bool>("verbose");
+        const int number = args.get<int>("number");
+
+        std::cout << "input: " << input << '\n'
+                  << "verbose: " << std::boolalpha << verbose << '\n'
+                  << "number: " << number << '\n';
+    }
+    catch (const argparse::HelpError &help)
+    {
+        std::cout << parser.format_help(help.show_hidden());
+        return 0;
+    }
+    catch (const argparse::ArgumentError &error)
+    {
+        std::cerr << parser.format_error(error) << '\n';
+        return 2;
+    }
+
+    return 0;
 }
 ```
 
-### Enhanced Help Formatter
-
-```cpp
-#include "argparser.hpp"
-
-int main(int argc, char** argv) {
-   argparser::ArgumentParser parser("mytool");
-   parser.add_argument("-v", "--verbose").action("store_true").help("verbose output");
-   parser.add_argument("input").help("input file");
-
-   parser.set_help_format(argparser::HelpFormatter::OutputFormat::Colored)
-            .set_help_width(88)
-            .set_help_description("Process files with advanced help output")
-            .add_example("mytool -v data.txt", "Run with verbose logging")
-            .add_note("Use --help to view all options")
-            .add_warning("Input file must exist")
-            .set_prefix_info("MyTool CLI")
-            .set_suffix_info("Docs: https://example.com/mytool");
-
-   try {
-      parser.parse_args(argc, argv);
-   } catch (const argparser::HelpError&) {
-      parser.print_help();
-   }
-}
-```
-
-Useful formatter controls:
-- `set_help_format(...)` supports `Plain`, `Colored`, `Markdown`, and `Compact`
-- `use_help_colors(...)`, `set_color_theme(...)`, and `set_help_alignment(...)`
-- `configure_help(format, use_colors, width)` for one-call setup
-- `get_formatter()` for direct advanced customization
-
-### Subcommands + Known Args
-
-```cpp
-#include "argparser.hpp"
-
-int main(int argc, char** argv) {
-   argparser::ArgumentParser parser("tool");
-   parser.add_argument("-v", "--verbose").action("store_true");
-
-   auto& run = parser.add_subcommand("run", "run tasks");
-   run.add_argument("path");
-   run.add_argument("--mode").choices({"fast", "safe"}).default_value("fast");
-
-   const auto& ns = parser.parse_known_args(argc, argv);
-   for (const auto& unknown : parser.unknown_args()) {
-      (void)unknown;
-   }
-
-   if (ns.has_subcommand() && ns.subcommand() == "run") {
-      auto path = ns.subcommand_namespace().get<std::string>("path");
-      auto mode = ns.subcommand_namespace().get<std::string>("mode");
-      (void)path; (void)mode;
-   }
-}
-```
-
-### Environment Fallback
-
-```cpp
-argparser::ArgumentParser parser("app");
-parser.add_argument("--port").env("APP_PORT").default_value(8080);
-```
-
-### Example Help
+Compile with the repository's `include/` directory:
 
 ```sh
-$ ./sample --help
-Welcome to Argparser
-Usage: ./sample file.txt -v [FILE] [-h | -v ] [--output FILE]  [options...]
-            file.txt : Output path [required]
-            -v : Verbose Output [default: false]
-
-Options:
-               -k : An implicit int parameter [implicit: "3", required]
-       -a,--alpha : An optional float parameter with default value [default: 0.6]
-        -b,--beta : An optional float parameter with std::optional return [default: none]
-     -n,--numbers : An int vector, comma separated [required]
-          --files : multiple arguments [required]
-       -c,--color : An Enum input [allowed: <red, blue, green>, required]
-     -v,--verbose : A flag to toggle verbose [implicit: "true", default: false]
-           --help : print help [implicit: "true", default: false]
+g++ -std=c++17 -Iinclude main.cpp -o sample
 ```
 
-## 🧪 Testing
-
-Configure and build with tests enabled:
+Typical invocations:
 
 ```sh
-cmake -S . -B build -DARGPARSER_BUILD_TESTS=ON
+./sample data.txt
+./sample data.txt -v -n 5
+./sample --help
+```
+
+## Argument model
+
+### Positional arguments
+
+```cpp
+parser.add_argument("input");
+parser.add_argument("sources").nargs('*');       // zero or more
+parser.add_argument("destination");              // required
+```
+
+Values are assigned greedily from left to right while reserving the required
+minimum for later positionals. For `a b c` above, `sources = [a, b]` and
+`destination = c`.
+
+Requiredness follows `nargs`: `?` and `*` positionals are optional, `+`
+positionals are required. Scalar positionals are required by default.
+`.required(false)` makes a scalar positional optional, and a scalar default is
+applied when the positional is absent.
+
+```cpp
+parser.add_argument("config").default_value("app.toml");
+parser.add_argument("mode").nargs('?').required(false);
+```
+
+### Optional arguments and actions
+
+```cpp
+parser.add_argument("-v", "--verbose").action("store_true");
+parser.add_argument("-q", "--quiet").action("store_false");
+parser.add_argument("-d", "--debug").action("count");
+parser.add_argument("-t", "--tag").action("append");
+parser.add_argument("--mode").choices({"fast", "safe"}).default_value("safe");
+```
+
+| Action | Behavior when present | Default when absent |
+| --- | --- | --- |
+| `store` | Store the provided value. | no value |
+| `store_true` | Store `true`. | `false` |
+| `store_false` | Store `false`. | `true` |
+| `append` | Append each occurrence. | empty list |
+| `count` | Increment an occurrence counter. | `0` |
+| `help` | Raise `HelpError` (hidden arguments omitted). | `false` |
+| `help_all` | Raise `HelpError` with `show_hidden() == true`. | `false` |
+
+```sh
+./sample -vvv -t blue -t stable --mode fast data.txt
+```
+
+`append` composes with `nargs`:
+
+```cpp
+parser.add_argument("--pair").action("append").nargs(2);
+// --pair a b --pair c d  ->  [a, b, c, d]
+```
+
+Required options are marked with `.required()`. A default or environment value
+satisfies the requirement.
+
+## Parsing modes
+
+### Strict parsing
+
+`parse_args(argc, argv)` throws `ParseError` for unknown options, `RequiredError`
+for missing required values, and another `ArgumentError` subclass for invalid
+values, choices, conversions requested by validators, or conflicting options.
+
+### Permissive parsing
+
+`parse_known_args(argc, argv)` keeps valid values and preserves the rest:
+
+```cpp
+const auto &args = parser.parse_known_args(argc, argv);
+
+for (const auto &token : parser.unknown_options())
+{
+    std::cout << "unknown option: " << token << '\n';
+}
+for (const auto &token : parser.unknown_positionals())
+{
+    std::cout << "unknown positional: " << token << '\n';
+}
+// unknown_args() is the ordered union of both collections.
+// unknown() returns {options, positionals}.
+```
+
+When the parser has no positionals, a non-option token immediately following an
+unknown long option is grouped with that unknown option. When positionals are
+registered, such tokens are offered to the positionals first.
+
+Unknown tokens from subcommands are merged into the parent parser's unknown
+collections. Unknown short clusters are preserved as the unrecognized suffix
+(for example `-vz` with known `-v` records `-z`).
+
+### Non-throwing parsing
+
+`try_parse_args()` and `try_parse_known_args()` return a `ParseResult`:
+
+```cpp
+auto result = parser.try_parse_args(argc, argv);
+if (!result)
+{
+    if (result.code == argparse::ErrorCode::HelpRequested)
+    {
+        std::cout << parser.format_help(); // honors --help-all automatically
+        return 0;
+    }
+    std::cerr << result.error() << '\n';
+    return 2;
+}
+
+const auto &args = *result;
+```
+
+`ParseResult` is contextually convertible to `bool`, supports `*` and `->`, and
+`value()` throws the recorded `ArgumentError` if the parse failed. After a help
+request, `format_help()` with no argument uses the remembered `--help` versus
+`--help-all` mode.
+
+## Value precedence
+
+For every argument, the effective value is selected in this order:
+
+1. A value supplied on the command line.
+2. An environment fallback configured with `.env("NAME")`.
+3. An explicit `.default_value(...)` / `.default_values(...)`.
+4. The action-specific default (`false`, `true`, `0`, or empty).
+
+An implicit value is **not** a fallback. It is used only when an option is
+present on the command line without a value:
+
+```cpp
+parser.add_argument("--color")
+    .nargs('?')
+    .implicit_value("auto")
+    .default_value("never");
+```
+
+```sh
+./tool                 # color = never
+./tool --color         # color = auto
+./tool --color always  # color = always
+```
+
+An environment prefix applies to every configured environment name:
+
+```cpp
+parser.env_prefix("APP_");
+parser.add_argument("--port").env("PORT"); // reads APP_PORT
+```
+
+`provided(name)` reports whether the value came from the command line. A value
+from the environment or a default does not count as provided. Group cardinality
+also counts only explicit command line occurrences, whereas required checks,
+dependencies, choices, and validators consider environment and default values.
+
+## Typed access
+
+`parse_args()` and `parse_known_args()` return a reference to a `Namespace`
+owned by the parser. The reference remains valid until the next parse or until
+the parser is destroyed.
+
+```cpp
+const auto &args = parser.parse_args(argc, argv);
+
+std::string input = args.get<std::string>("input");
+int retries = args.get<int>("retries");
+bool verbose = args.get<bool>("verbose");
+std::vector<int> ports = args.getlist<int>("port");
+
+std::optional<int> maybe = args.get_if<int>("retries"); // nullopt if absent
+int fallback = args.get_or<int>("retries", 3);          // fallback if absent
+std::string_view view = args.get<std::string_view>("input");
+const char *raw = args.get<const char *>("input");
+```
+
+Supported conversions include `std::string`, `bool`, `char`, integral and
+floating-point types, enums (via their underlying integer), `std::string_view`,
+`const char *`, and `std::optional<T>` for `get_if<T>()`.
+
+`has(name)` and `is_registered(name)` report registration. `provided(name)`
+reports command line presence. `raw_values(name)` exposes the stored strings.
+Querying an unregistered name throws `ParseError`; a failed conversion throws
+`ArgumentError` with `ErrorCode::Conversion`.
+
+## Validation and relationships
+
+### Choices and custom validators
+
+```cpp
+parser.add_argument("--mode")
+    .choices({"fast", "safe", "balanced"})
+    .default_value("safe");
+
+parser.add_argument("--port")
+    .check([](const std::string &value)
+           {
+               return argparse::BuiltinValidators::in_range(1, 65535)(value);
+           },
+           "port must be between 1 and 65535")
+    .check(argparse::BuiltinValidators::not_empty);
+```
+
+Multiple `.check(...)` calls compose with AND. Validators run for CLI,
+environment, and default values. Exceptions thrown by a validator become
+`ArgumentError` diagnostics with `ErrorCode::InvalidValue`.
+
+Built-in validators:
+
+| Validator | Meaning |
+| --- | --- |
+| `is_file` | Path names an existing regular file. |
+| `is_dir` | Path names an existing directory. |
+| `exists` | Path exists. |
+| `in_range(min, max)` | Type-aware inclusive numeric range check. |
+| `one_of({...})` | Value belongs to the supplied set. |
+| `not_empty` | String has non-zero length. |
+
+`in_range` parses into the requested numeric type, tolerates a leading `+` for
+integers, and rejects fractional input for integral ranges instead of truncating
+it.
+
+### Groups
+
+```cpp
+auto &output = parser.add_mutually_exclusive_group();
+output.add_argument("--json").action("store_true");
+output.add_argument("--yaml").action("store_true");
+
+auto &auth = parser.add_argument_group("authentication",
+                                       "Choose one authentication method.");
+auth.cardinality(argparse::ArgumentParser::GroupCardinality::ExactlyOne);
+auth.add_argument("--token");
+auth.add_argument("--password");
+```
+
+`cardinality()` supports `All`, `AtMostOne`, `ExactlyOne`, and `AtLeastOne`.
+Arguments in a titled group are displayed under that heading. References
+returned by `add_argument_group()` and `add_mutually_exclusive_group()` remain
+stable.
+
+### Dependencies and conflicts
+
+```cpp
+parser.add_argument("--user");
+parser.add_argument("--password").depends_on("user");
+
+parser.add_argument("--login")
+    .action("store_true")
+    .requires_all({"user", "password"});
+
+parser.add_argument("--json").conflicts_with("yaml");
+```
+
+- `depends_on(name)` makes the dependent argument required when the named
+  argument is supplied. Dependencies accept a destination or an option alias.
+- `requires_all({...})` requires every named argument whenever the owning
+  argument is supplied.
+- `conflicts_with(name)` rejects the pair when both are supplied.
+- Defaults and environment values count as "supplied" for dependency checks;
+  unknown names are reported as `UsageError`.
+
+## Subcommands
+
+```cpp
+argparse::ArgumentParser parser("tool", "Build and run jobs.");
+parser.add_argument("-v", "--verbose").action("store_true");
+
+auto &run = parser.add_subcommand("run", "Run a job");
+run.add_argument("path");
+run.add_argument("--mode").choices({"fast", "safe"}).default_value("fast");
+
+auto &checkout = parser.add_subcommand({"checkout", "co"}, "Check out");
+checkout.add_argument("branch");
+
+const auto &args = parser.parse_args(argc, argv);
+
+if (args.has_subcommand() && args.subcommand() == "run")
+{
+    const auto &run_args = args.subcommand_namespace();
+    std::cout << run_args.get<std::string>("path") << '\n';
+}
+```
+
+- Parent options must appear before the subcommand name.
+- `add_subcommand({"checkout", "co"}, ...)` registers aliases; the canonical
+  name is returned by `subcommand()`.
+- `add_subcommand_alias("alias", "canonical")` adds an alias later.
+- Subcommands may be nested.
+- `require_subcommand()` makes dispatch mandatory.
+- `default_subcommand("run")` dispatches unclaimed tokens to that child when no
+  explicit subcommand is present.
+- Unknown subcommands raise `UnknownSubcommandError`, when the parent has no
+  unclaimed positionals that can accept the token.
+- Each parser has its own help text, so `tool run --help` shows the child's
+  options.
+
+## Help formatting
+
+Help text is synthesized from registered arguments and subcommands. `usage:`
+lines are generated unless a custom string is supplied with `parser.usage(...)`.
+
+```cpp
+parser.formatter()
+    .format(argparse::HelpFormatter::Format::Plain)
+    .width(88)
+    .use_color(false)
+    .line_separator('-', 80)
+    .prefix_info("MyTool CLI")
+    .suffix_info("Documentation: https://example.com/mytool");
+
+auto &examples = parser.formatter().add_section(
+    "examples", "", argparse::HelpFormatter::Section::Type::Examples);
+examples.add_example("mytool run data.txt --jobs 4",
+                     "Run with four workers.");
+```
+
+Available formats:
+
+- `Plain` - unstyled text
+- `Colored` - ANSI-styled text
+- `Markdown` - headings, fenced usage block, and Markdown lists
+- `Compact` - single-line option rows without wrapping
+
+Color output respects `NO_COLOR`, `CLICOLOR`, and `CLICOLOR_FORCE`, and width
+detection ignores ANSI escapes. Themes include `nord()`, `monokai()`, and
+`dracula()`.
+
+```cpp
+parser.print_help();                     // stdout, hidden arguments omitted
+parser.print_help(std::cerr);
+parser.print_usage();
+
+std::string normal = parser.format_help();
+std::string all = parser.format_help(true); // include hidden arguments
+```
+
+The built-in `-h`, `--help`, and `--help-all` actions raise `HelpError`. Catch
+it and print `parser.format_help(help.show_hidden())` to honor the requested
+mode. Mark individual arguments hidden with `.hidden()`.
+
+Formatter sections are stored in a deque, so references stay valid. Use
+`sort_sections(true)` for alphabetical section ordering, `visible(false)` to
+hide a section, and `get_section(title)` to retrieve or create one.
+
+## Shell completion
+
+`generate_completion_script()` supports Bash, Zsh, Fish, and PowerShell:
+
+```cpp
+std::cout << parser.generate_completion_script("bash");
+std::cout << parser.generate_completion_script("zsh");
+std::cout << parser.generate_completion_script("fish");
+std::cout << parser.generate_completion_script("powershell");
+```
+
+The `Shell` enum overload is available as
+`argparse::ArgumentParser::Shell::{Bash,Zsh,Fish,PowerShell}`. Completion
+includes visible options, choices, and subcommands, and excludes hidden
+arguments. An unsupported shell name throws `ArgumentError` with
+`ErrorCode::Usage`.
+
+## 🧪 Testing and benchmarks
+
+Configure with tests, benchmarks, and examples enabled:
+
+```sh
+cmake -S . -B build -G Ninja \
+  -DARGPARSER_BUILD_TESTS=ON \
+  -DARGPARSER_BUILD_BENCHMARKS=ON \
+  -DARGPARSER_BUILD_EXAMPLES=ON
 cmake --build build
 ```
 
-Run tests:
+Run the full CTest suite:
 
 ```sh
 ctest --test-dir build --output-on-failure
 ```
 
-Build examples:
+This runs:
+
+- `argparse_tests` - the Catch2 unit test suite covering
+  registration, stable references, positionals, token syntax, actions,
+  precedence, validation, groups, dependencies, subcommands, known-argument
+  parsing, non-throwing parsing, namespace conversion, help formatting,
+  completion, and environment handling.
+- `argparse_benchmarks` - the optional Catch2 microbenchmark executable when
+  `ARGPARSER_BUILD_BENCHMARKS=ON`.
+
+Run the Catch2 microbenchmarks:
 
 ```sh
-cmake -S . -B build -DARGPARSER_BUILD_EXAMPLES=ON
-cmake --build build
+./build/tests/argparse_benchmarks "[!benchmark]" --benchmark-samples 100
 ```
+
+Benchmark categories:
+
+```sh
+./build/tests/argparse_benchmarks "[!benchmark][construction]"
+./build/tests/argparse_benchmarks "[!benchmark][parse]"
+./build/tests/argparse_benchmarks "[!benchmark][validation]"
+./build/tests/argparse_benchmarks "[!benchmark][subcommands]"
+./build/tests/argparse_benchmarks "[!benchmark][namespace]"
+./build/tests/argparse_benchmarks "[!benchmark][scale]"
+./build/tests/argparse_benchmarks "[!benchmark][help]"
+```
+
+Benchmarks cover parser construction, boolean/value parsing, 1,000 options,
+10,000 positionals, 20 nested subcommands, 100,000-character values, repeated
+failed lookups, defaults and validation, subcommand dispatch,
+`parse_known_args`, namespace conversions, and help generation.
+
+On multi-config generators, executables are under the configuration directory,
+for example `build/Debug/tests/argparse_tests.exe`. Catch2 v3.8.1 is downloaded
+automatically if it is not installed; use `ARGPARSER_CATCH2_SOURCE_DIR` for
+offline or vendored builds. Configure with `-DARGPARSER_RUN_BENCHMARKS=ON` to
+register a short benchmark pass with CTest.
+
+## 📚 Documentation
+
+- [Usage guide](docs/README.md) - detailed examples and explanations
+- [examples/Demo.cpp](examples/Demo.cpp) - runnable demonstration
+- [REVIEW.md](REVIEW.md) - historical review of the 0.1.0 implementation
+- [IMPROVE.md](IMPROVE.md) - improvement roadmap and completed work
 
 ## 🔰 Contributing
 
-- **💬 [Join the Discussions](https://github.com/djoezeke/argparser/discussions)**: Share your insights, provide feedback, or ask questions.
-- **🐛 [Report Issues](https://github.com/djoezeke/argparser/issues)**: Submit bugs found or log feature requests for the `argparser` project.
-- **💡 [Submit Pull Requests](https://github.com/djoezeke/argparser/blob/main/CONTRIBUTING.md)**: Review open PRs, and submit your own PRs.
+- **💬 [Join the Discussions](https://github.com/djoezeke/argparser/discussions)**:
+  Share your insights, provide feedback, or ask questions.
+- **🐛 [Report Issues](https://github.com/djoezeke/argparser/issues)**: Submit
+  bugs you find or log feature requests.
+- **💡 [Submit Pull Requests](https://github.com/djoezeke/argparser/pulls)**:
+  Review open PRs, and submit your own.
 
 <details closed>
 <summary>Contributing Guidelines</summary>
 
-1. **Fork the Repository**: Start by forking the project repository to your github account.
-2. **Clone Locally**: Clone the forked repository to your local machine using a git client.
+1. **Fork the Repository**: Start by forking the project repository to your
+   GitHub account.
+2. **Clone Locally**: Clone the forked repository to your local machine using a
+   git client.
    ```sh
    git clone --recursive https://github.com/djoezeke/argparser
    ```
-3. **Create a New Branch**: Always work on a new branch, giving it a descriptive name.
+3. **Create a New Branch**: Always work on a new branch with a descriptive name.
    ```sh
    git checkout -b new-feature-x
    ```
 4. **Make Your Changes**: Develop and test your changes locally.
-5. **Commit Your Changes**: Commit with a clear message describing your updates.
    ```sh
-   git commit -m 'Implemented new feature x.'
+   cmake --build build
+   ctest --test-dir build --output-on-failure
    ```
-6. **Push to github**: Push the changes to your forked repository.
+5. **Commit Your Changes**: Commit with a clear message.
+   ```sh
+   git commit -m 'Implemented feature x.'
+   ```
+6. **Push to GitHub**: Push your changes to your fork.
    ```sh
    git push origin new-feature-x
    ```
-7. **Submit a Pull Request**: Create a PR against the original project repository. Clearly describe the changes and their motivations.
-8. **Review**: Once your PR is reviewed and approved, it will be merged into the main branch. Congratulations on your contribution!
+7. **Submit a Pull Request**: Create a PR against the original repository.
+   Describe the changes and their motivation.
+8. **Review**: Once reviewed and approved, it will be merged into the main
+   branch.
+
 </details>
 
 <details closed>
 <summary>Contributor Graph</summary>
 <br>
 <p align="left">
-   <a href="https://github.com{/djoezeke/argparser/}graphs/contributors">
+   <a href="https://github.com/djoezeke/argparser/graphs/contributors">
       <img src="https://contrib.rocks/image?repo=djoezeke/argparser">
-   </a>k
+   </a>
 </p>
 </details>
 
@@ -329,15 +755,10 @@ cmake --build build
 
 ## 🙌 Acknowledgments
 
-`Argparser` is inspired by Python Argparse and aims to provide a simple and lightweight solution for C/C++ projects.
-
-### References
-
-### More Reading
-
----
+`Argparser` is inspired by Python `argparse` and aims to provide a simple,
+lightweight solution for C/C++ projects.
 
 ## 📃 License
 
-This project is protected under the [MIT](LICENSE) License.
-For more details, refer to the [LICENSE](LICENSE) file.
+This project is protected under the [MIT](LICENSE) License. See the
+[LICENSE](LICENSE) file for details.
