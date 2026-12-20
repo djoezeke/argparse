@@ -2,7 +2,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
-#include "argparse.h"
+#include "argparse.hpp"
 
 #include <cstdlib>
 #include <filesystem>
@@ -1988,8 +1988,7 @@ TEST_CASE("interactive fallback calls a custom handler for missing required argu
     parser.interactive([&](const ArgumentParser::Argument &argument)
                        {
                            prompted = argument.dest();
-                           return std::optional<std::string>("secret");
-                       });
+                           return std::optional<std::string>("secret"); });
 
     const auto &ns = parse(parser, {});
     CHECK(prompted == "token");

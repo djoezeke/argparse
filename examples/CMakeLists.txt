@@ -4,13 +4,13 @@
 # ===================================================================
 
 #--------------------------------------------------------------------
-# Add Example Functions
+# Example Function
 #--------------------------------------------------------------------
 
 # add a new target which is an example
 # example: argparse_add_example(main-examples
 #                     SOURCES example.cpp
-#                     DEPENDS argparse)
+#                     DEPENDS Argparse)
 function(argparse_add_example target)
 
     # parse the arguments
@@ -45,7 +45,7 @@ function(argparse_add_example target)
 endfunction()
 
 #--------------------------------------------------------------------
-# Manually or Recursively add Examples
+# Manually or recursively add example targets.
 #--------------------------------------------------------------------
 
 argparse_add_example(argparse-demo

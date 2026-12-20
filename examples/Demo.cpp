@@ -1,4 +1,4 @@
-#include "argparse/argparse.h"
+#include "argparse/argparse.hpp"
 
 #include <iostream>
 #include <string>

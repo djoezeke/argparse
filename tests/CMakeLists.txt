@@ -34,7 +34,14 @@ if(CMAKE_CROSSCOMPILING)
     set(CMAKE_CATCH_DISCOVER_TESTS_DISCOVERY_MODE PRE_TEST)
 endif()
 
-# Add a new Catch2 test target.
+#--------------------------------------------------------------------
+# Test Function
+#--------------------------------------------------------------------
+
+# Add a new catch2 test target.
+# example: argparse_add_test(main-test
+#                     SOURCES Sample.test.cpp
+#                     DEPENDS Argparse::Argparse)
 function(argparse_add_test target)
     cmake_parse_arguments(THIS "NO_DISCOVERY" "" "SOURCES;DEPENDS" ${ARGN})
 
@@ -70,6 +77,10 @@ function(argparse_add_test target)
     endif()
 endfunction()
 
+#--------------------------------------------------------------------
+# Manually or recursively add test targets.
+#--------------------------------------------------------------------
+
 argparse_add_test(argparse_tests
     SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/units/Unittest.test.cpp"
     DEPENDS argparse)
@@ -87,3 +98,5 @@ if(ARGPARSER_BUILD_BENCHMARKS)
             WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
     endif()
 endif()
+
+# ===================================================================
