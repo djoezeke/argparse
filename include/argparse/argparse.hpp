@@ -190,8 +190,50 @@
 #include <tuple>
 #else
 #include <cstring>
+#include <iterator>
 #include <new>
 #include <ostream>
+#endif
+
+// <ranges> makes ValueRange a std::ranges::view. It costs 0.3 s per file in C++20 (and nothing measurable
+// in C++23, where the headers already in use bring most of it), so C++20 asks for it with
+// ARGPARSE_WITH_RANGES and C++23 and later switch it on. ARGPARSE_NO_RANGES turns it off everywhere.
+#if ARGPARSE_CPLUSPLUS >= 202002L && !defined(ARGPARSE_NO_RANGES) && defined(__has_include) && \
+    (ARGPARSE_CPLUSPLUS > 202002L || defined(ARGPARSE_WITH_RANGES))
+#if __has_include(<ranges>)
+#include <ranges>
+#if defined(__cpp_lib_ranges) && __cpp_lib_ranges >= 201911L
+#define ARGPARSE_HAS_RANGES 1
+#endif
+#endif
+#endif
+#ifndef ARGPARSE_HAS_RANGES
+#define ARGPARSE_HAS_RANGES 0
+#endif
+
+// <format> and <print>: std::formatter for argparse's types, error_format() and helpf(). Like <ranges>
+// they cost 0.5 s per file in C++20 and nothing measurable in C++23, so C++20 asks for them with
+// ARGPARSE_WITH_FORMAT and C++23 and later switch them on. ARGPARSE_NO_FORMAT turns both off.
+#if ARGPARSE_CPLUSPLUS >= 202002L && !defined(ARGPARSE_NO_FORMAT) && defined(__has_include) && \
+    (ARGPARSE_CPLUSPLUS > 202002L || defined(ARGPARSE_WITH_FORMAT))
+#if __has_include(<format>)
+#include <format>
+#if defined(__cpp_lib_format) && __cpp_lib_format >= 201907L
+#define ARGPARSE_HAS_FORMAT 1
+#endif
+#endif
+#if defined(ARGPARSE_HAS_FORMAT) && ARGPARSE_CPLUSPLUS > 202002L && __has_include(<print>)
+#include <print>
+#if defined(__cpp_lib_print) && __cpp_lib_print >= 202207L
+#define ARGPARSE_HAS_PRINT 1
+#endif
+#endif
+#endif
+#ifndef ARGPARSE_HAS_FORMAT
+#define ARGPARSE_HAS_FORMAT 0
+#endif
+#ifndef ARGPARSE_HAS_PRINT
+#define ARGPARSE_HAS_PRINT 0
 #endif
 
 // std::expected from C++23; define ARGPARSE_NO_STD_EXPECTED to use the built-in stand-in.
@@ -204,6 +246,45 @@
 #define ARGPARSE_HAS_STD_EXPECTED 1
 #else
 #define ARGPARSE_HAS_STD_EXPECTED 0
+#endif
+
+// Deducing this (C++23) lets one function stand for the &, const & and && overloads of the
+// stand-in expected's monadic operations. It is opt-in: in a measured build of 800 chained calls the
+// generated code was identical and compilation was slower (GCC 14: 2.5 s against 2.2 s), because
+// each call also instantiates forward_like and invoke_result. Define ARGPARSE_USE_DEDUCING_THIS
+// to use it anyway (it needs __cpp_explicit_this_parameter, GCC 14 or later).
+#if defined(ARGPARSE_USE_DEDUCING_THIS) && defined(__cpp_explicit_this_parameter) &&              \
+    __cpp_explicit_this_parameter >= 202110L && defined(__cpp_lib_forward_like) &&                \
+    __cpp_lib_forward_like >= 202207L
+#define ARGPARSE_HAS_DEDUCING_THIS 1
+#else
+#define ARGPARSE_HAS_DEDUCING_THIS 0
+#endif
+
+// std::move_only_function from C++23: callbacks may then capture move-only state.
+// Define ARGPARSE_NO_MOVE_ONLY_FUNCTION to store std::function everywhere instead.
+#if defined(__cpp_lib_move_only_function) && __cpp_lib_move_only_function >= 202110L && \
+    !defined(ARGPARSE_NO_MOVE_ONLY_FUNCTION)
+#define ARGPARSE_HAS_MOVE_ONLY_FUNCTION 1
+#else
+#define ARGPARSE_HAS_MOVE_ONLY_FUNCTION 0
+#endif
+
+// C++26 static reflection: argparse::reflect_cli<Options>() reads option names, types, defaults and
+// help text from the struct itself. <meta> costs about 0.4 s per file, more than <ranges> or <format>,
+// so this is always opt-in: define ARGPARSE_WITH_REFLECTION (it needs a compiler that implements P2996,
+// such as GCC 16 with -std=c++26 -freflection). ARGPARSE_NO_REFLECTION turns it off again.
+#if defined(ARGPARSE_WITH_REFLECTION) && !defined(ARGPARSE_NO_REFLECTION) && defined(__cpp_impl_reflection) && \
+    __cpp_impl_reflection >= 202506L && defined(__cpp_expansion_statements) && defined(__has_include)
+#if __has_include(<meta>)
+#include <meta>
+#if defined(__cpp_lib_reflection) && __cpp_lib_reflection >= 202506L
+#define ARGPARSE_HAS_REFLECTION 1
+#endif
+#endif
+#endif
+#ifndef ARGPARSE_HAS_REFLECTION
+#define ARGPARSE_HAS_REFLECTION 0
 #endif
 
 #if defined(_WIN32)
@@ -226,6 +307,37 @@
 
 namespace argparse
 {
+
+    /**
+     * @brief What this build of the library supports.
+     *
+     * The same facts as the ARGPARSE_HAS_* macros, as constants. Macros do not cross
+     * `import argparse;`, these do. Each one is a compile-time constant:
+     * `if constexpr (argparse::features::format) { ... }`.
+     */
+    struct features
+    {
+        /** @brief The language standard this build was compiled with, as __cplusplus (e.g. 202302L). */
+        static constexpr long standard = static_cast<long>(ARGPARSE_CPLUSPLUS);
+        /** @brief argparse::expected is std::expected (otherwise a drop-in stand-in with the same API). */
+        static constexpr bool std_expected = ARGPARSE_HAS_STD_EXPECTED != 0;
+        /** @brief Callbacks are stored in std::move_only_function, so move-only lambdas work. */
+        static constexpr bool move_only_callbacks = ARGPARSE_HAS_MOVE_ONLY_FUNCTION != 0;
+        /** @brief Monadic expected members use deducing this (opt in with ARGPARSE_USE_DEDUCING_THIS). */
+        static constexpr bool deducing_this = ARGPARSE_HAS_DEDUCING_THIS != 0;
+        /** @brief ValueRange is a std::ranges view. */
+        static constexpr bool ranges = ARGPARSE_HAS_RANGES != 0;
+        /** @brief std::format integration: std::formatter specializations, helpf(), error_format(). */
+        static constexpr bool format = ARGPARSE_HAS_FORMAT != 0;
+        /** @brief Output goes through std::print (so Unicode reaches a Windows console). */
+        static constexpr bool print = ARGPARSE_HAS_PRINT != 0;
+        /** @brief reflect_cli() and the argparse::attr annotations exist (opt in with ARGPARSE_WITH_REFLECTION). */
+        static constexpr bool reflection = ARGPARSE_HAS_REFLECTION != 0;
+        /** @brief The compile-time schema (argparse::cx) is available (C++17 and later). */
+        static constexpr bool schema = ARGPARSE_HAS_SCHEMA != 0;
+        /** @brief The library version, "X.Y.Z". */
+        static constexpr const char *version() noexcept { return ARGPARSE_VERSION; }
+    };
 
     //-----------------------------------------------------------------------------
     // [SECTION] Standard library compatibility
@@ -435,6 +547,81 @@ namespace argparse
 #endif // ARGPARSE_HAS_CPP17
 
     //-----------------------------------------------------------------------------
+    // [SECTION] Callbacks
+    //-----------------------------------------------------------------------------
+
+#if ARGPARSE_HAS_MOVE_ONLY_FUNCTION
+
+    /**
+     * @brief The type the parser stores handlers in. With C++23 it holds any callable,
+     * including one that owns a std::unique_ptr; before C++23 it is std::function.
+     * Calling it works like std::function: through a const object, on a mutable target.
+     */
+    template <typename Signature>
+    class callback;
+
+    template <typename R, typename... Args>
+    class callback<R(Args...)>
+    {
+        template <typename F>
+        struct accepts
+            : std::integral_constant<
+                  bool, !std::is_same<typename std::decay<F>::type, callback>::value &&
+                            !std::is_same<typename std::decay<F>::type, std::function<R(Args...)>>::value &&
+                            std::is_invocable_r<R, typename std::decay<F>::type &, Args...>::value>
+        {
+        };
+
+    public:
+        callback() noexcept = default;
+        callback(std::nullptr_t) noexcept {}
+        template <typename F, typename = typename std::enable_if<accepts<F>::value>::type>
+        callback(F &&target) : m_Function(std::forward<F>(target)) {}
+        /** @brief An empty std::function gives an empty callback, as it would for a function pointer. */
+        callback(std::function<R(Args...)> target)
+        {
+            if (target)
+            {
+                m_Function = std::move(target);
+            }
+        }
+        callback(callback &&) noexcept = default;
+        callback &operator=(callback &&) noexcept = default;
+        callback &operator=(std::nullptr_t) noexcept
+        {
+            m_Function = nullptr;
+            return *this;
+        }
+
+        explicit operator bool() const noexcept { return static_cast<bool>(m_Function); }
+        R operator()(Args... args) const { return m_Function(std::forward<Args>(args)...); }
+
+    private:
+        mutable std::move_only_function<R(Args...)> m_Function;
+    };
+
+#else
+
+    template <typename Signature>
+    using callback = std::function<Signature>;
+
+#endif // ARGPARSE_HAS_MOVE_ONLY_FUNCTION
+
+    namespace detail
+    {
+        /** @brief The callback type that stores what a `std::function<Signature>` alias describes. */
+        template <typename Function>
+        struct callback_for_impl;
+        template <typename Signature>
+        struct callback_for_impl<std::function<Signature>>
+        {
+            using type = callback<Signature>;
+        };
+        template <typename Function>
+        using callback_for = typename callback_for_impl<Function>::type;
+    } // namespace detail
+
+    //-----------------------------------------------------------------------------
     // [SECTION] Custom value types
     //-----------------------------------------------------------------------------
 
@@ -455,6 +642,99 @@ namespace argparse
     struct converter
     {
     };
+
+    /**
+     * @brief Gives an enum names, so `--color red` works and the choices show in help.
+     * Specialize it for your enum (or use ARGPARSE_ENUM_NAMES). An enum with names accepts
+     * only its names; names are matched exactly. An enum without them reads an integer.
+     *
+     * @code
+     * enum class Color { Red, Green };
+     * ARGPARSE_ENUM_NAMES(Color, {"red", Color::Red}, {"green", Color::Green})
+     * @endcode
+     */
+    template <typename E, typename Enable = void>
+    struct enum_names
+    {
+    };
+
+#ifndef ARGPARSE_ENUM_NAMES  // also defined by <argparse/macros.hpp>; keep the two identical
+#define ARGPARSE_DETAIL_CAT2(first, second) first##second
+#define ARGPARSE_DETAIL_CAT(first, second) ARGPARSE_DETAIL_CAT2(first, second)
+/**
+ * @brief Names for an enum. Write it at global scope: ARGPARSE_ENUM_NAMES(Type, {"name", Type::Value}, ...).
+ * The values are listed in a function outside namespace argparse, so `Color` means your Color and
+ * not argparse::Color, which is what an unqualified name would find inside the namespace.
+ */
+#define ARGPARSE_ENUM_NAMES(Type, ...)                                                           \
+    inline std::vector<std::pair<std::string, Type>> ARGPARSE_DETAIL_CAT(argparse_enum_values_, __LINE__)() \
+    {                                                                                            \
+        return {__VA_ARGS__};                                                                    \
+    }                                                                                            \
+    template <>                                                                                  \
+    struct argparse::enum_names< ::Type>                                                         \
+    {                                                                                            \
+        static std::vector<std::pair<std::string, ::Type>> values()                              \
+        {                                                                                        \
+            return ::ARGPARSE_DETAIL_CAT(argparse_enum_values_, __LINE__)();                     \
+        }                                                                                        \
+    };
+#endif
+
+    /**
+     * @brief A size in bytes. Reads "4096", "64k", "1.5MiB", "4GiB" or "10MB": K, M, G, T and P
+     * by themselves and the KiB family are powers of 1024; KB, MB, ... are powers of 1000.
+     * Units are not case sensitive and bits are not supported. Converts to std::uint64_t.
+     */
+    struct ByteSize
+    {
+        std::uint64_t bytes = 0;
+
+        constexpr ByteSize() noexcept {}
+        constexpr ByteSize(std::uint64_t count) noexcept : bytes(count) {}
+        constexpr operator std::uint64_t() const noexcept { return bytes; }
+        constexpr std::uint64_t value() const noexcept { return bytes; }
+
+        /** @brief "512 B", "4 GiB", "1.5 MiB": the largest power of 1024 that fits, one decimal if needed. */
+        std::string human() const
+        {
+            static const char *const units[] = {"B", "KiB", "MiB", "GiB", "TiB", "PiB"};
+            std::size_t unit = 0;
+            std::uint64_t scale = 1;
+            while (unit < 5 && bytes / scale >= 1024)
+            {
+                scale *= 1024;
+                ++unit;
+            }
+            std::string text = std::to_string(bytes / scale);
+            const std::uint64_t rest = bytes % scale;
+            if (rest != 0)
+            {
+                text += '.';
+                text += static_cast<char>('0' + static_cast<int>((rest * 10) / scale));
+            }
+            return text + ' ' + units[unit];
+        }
+
+        /** @brief Text that reads back to exactly this size: "4GiB", "1536KiB", "1000B". */
+        std::string exact() const
+        {
+            static const char *const units[] = {"B", "KiB", "MiB", "GiB", "TiB", "PiB"};
+            std::size_t unit = 0;
+            std::uint64_t count = bytes;
+            while (unit < 5 && count != 0 && count % 1024 == 0)
+            {
+                count /= 1024;
+                ++unit;
+            }
+            return std::to_string(count) + units[unit];
+        }
+    };
+
+    inline std::ostream &operator<<(std::ostream &stream, const ByteSize &size)
+    {
+        return stream << size.human();
+    }
 
     //-----------------------------------------------------------------------------
     // [SECTION] Error model
@@ -853,6 +1133,481 @@ namespace argparse
             return text;
         }
 
+
+        //-- Built-in value types: paths, durations, byte sizes and enums with names.
+        // Paths and durations are recognised by their members, so this header includes neither
+        // <filesystem> nor <chrono> (together they add 0.1 to 0.5 s to every file that includes it).
+
+        template <typename...>
+        struct make_void
+        {
+            using type = void;
+        };
+
+        /** @brief std::filesystem::path and look-alikes: a string_type, native(), filename(), extension(). */
+        template <typename T, typename = void>
+        struct is_path_like : std::false_type
+        {
+        };
+        template <typename T>
+        struct is_path_like<T, typename make_void<typename T::string_type, decltype(std::declval<const T &>().native()),
+                                                  decltype(std::declval<const T &>().string()),
+                                                  decltype(std::declval<const T &>().filename()),
+                                                  decltype(std::declval<const T &>().extension())>::type>
+            : std::integral_constant<bool, std::is_class<T>::value && std::is_constructible<T, const std::string &>::value>
+        {
+        };
+
+        /** @brief std::chrono::duration and look-alikes: arithmetic rep, a ratio period, count(). */
+        template <typename T, typename = void>
+        struct is_duration_like : std::false_type
+        {
+        };
+        template <typename T>
+        struct is_duration_like<T, typename make_void<typename T::rep, typename T::period, decltype(T::period::num),
+                                                      decltype(T::period::den),
+                                                      decltype(std::declval<const T &>().count())>::type>
+            : std::integral_constant<bool, std::is_arithmetic<typename T::rep>::value &&
+                                               std::is_constructible<T, typename T::rep>::value>
+        {
+        };
+
+        /** @brief enum_names<E> was specialized for E. */
+        template <typename E, typename = void>
+        struct has_enum_names : std::false_type
+        {
+        };
+        template <typename E>
+        struct has_enum_names<E, typename make_void<decltype(enum_names<E>::values())>::type> : std::true_type
+        {
+        };
+
+        /** @brief The names of an enum, read once. */
+        template <typename E>
+        struct EnumTable
+        {
+            using Table = decltype(enum_names<E>::values());
+            static const Table &get()
+            {
+                static const Table table = enum_names<E>::values();
+                return table;
+            }
+            static std::vector<std::string> names()
+            {
+                std::vector<std::string> result;
+                for (const auto &entry : get())
+                {
+                    result.push_back(entry.first);
+                }
+                return result;
+            }
+            /** @brief "one of red, green, blue". */
+            static const char *expected()
+            {
+                static const std::string text = []() -> std::string {
+                    std::string list = "one of ";
+                    bool first = true;
+                    for (const auto &entry : get())
+                    {
+                        list += (first ? "" : ", ") + std::string(entry.first);
+                        first = false;
+                    }
+                    return list;
+                }();
+                return text.c_str();
+            }
+            static optional<E> parse(const std::string &text)
+            {
+                for (const auto &entry : get())
+                {
+                    if (text == entry.first)
+                    {
+                        return optional<E>(entry.second);
+                    }
+                }
+                return nullopt;
+            }
+            /** @brief The name of a value, or its number when it has none. */
+            static std::string name_of(E value)
+            {
+                for (const auto &entry : get())
+                {
+                    if (entry.second == value)
+                    {
+                        return entry.first;
+                    }
+                }
+                return std::to_string(static_cast<long long>(static_cast<typename std::underlying_type<E>::type>(value)));
+            }
+        };
+
+        // Durations are read as an exact count of nanoseconds, then scaled to the target type.
+        inline unsigned long long duration_unit_ns(const std::string &unit)
+        {
+            const std::string name = to_lower(unit);
+            if (name == "ns")
+                return 1ULL;
+            if (name == "us")
+                return 1000ULL;
+            if (name == "ms")
+                return 1000000ULL;
+            if (name == "s" || name == "sec")
+                return 1000000000ULL;
+            if (name == "m" || name == "min")
+                return 60ULL * 1000000000ULL;
+            if (name == "h")
+                return 3600ULL * 1000000000ULL;
+            if (name == "d")
+                return 86400ULL * 1000000000ULL;
+            if (name == "w")
+                return 604800ULL * 1000000000ULL;
+            return 0;
+        }
+
+        /** @brief "1h30m", "250ms", "1.5s", "-2d": an optional sign, then number-and-unit pairs. */
+        inline bool parse_duration_ns(const std::string &text, unsigned long long &out, bool &negative)
+        {
+            const unsigned long long limit = (std::numeric_limits<unsigned long long>::max)();
+            std::size_t index = 0;
+            const std::size_t size = text.size();
+            negative = false;
+            if (index < size && (text[index] == '+' || text[index] == '-'))
+            {
+                negative = text[index] == '-';
+                ++index;
+            }
+            if (index >= size)
+            {
+                return false;
+            }
+            unsigned long long total = 0;
+            while (index < size)
+            {
+                unsigned long long whole = 0;
+                bool digits = false;
+                while (index < size && text[index] >= '0' && text[index] <= '9')
+                {
+                    const unsigned digit = static_cast<unsigned>(text[index] - '0');
+                    if (whole > (limit - digit) / 10)
+                    {
+                        return false;
+                    }
+                    whole = whole * 10 + digit;
+                    digits = true;
+                    ++index;
+                }
+                long double fraction = 0;
+                bool has_fraction = false;
+                if (index < size && text[index] == '.')
+                {
+                    ++index;
+                    long double place = 0.1L;
+                    while (index < size && text[index] >= '0' && text[index] <= '9')
+                    {
+                        fraction += static_cast<long double>(text[index] - '0') * place;
+                        place /= 10;
+                        has_fraction = true;
+                        ++index;
+                    }
+                    if (!has_fraction)
+                    {
+                        return false;
+                    }
+                }
+                if (!digits && !has_fraction)
+                {
+                    return false;
+                }
+                const std::size_t unit_begin = index;
+                while (index < size && std::isalpha(static_cast<unsigned char>(text[index])))
+                {
+                    ++index;
+                }
+                const unsigned long long unit = duration_unit_ns(text.substr(unit_begin, index - unit_begin));
+                if (unit == 0 || whole > limit / unit)
+                {
+                    return false;
+                }
+                unsigned long long part = whole * unit;
+                if (has_fraction)
+                {
+                    const unsigned long long extra = static_cast<unsigned long long>(fraction * static_cast<long double>(unit) + 0.5L);
+                    if (part > limit - extra)
+                    {
+                        return false;
+                    }
+                    part += extra;
+                }
+                if (total > limit - part)
+                {
+                    return false;
+                }
+                total += part;
+            }
+            out = total;
+            return true;
+        }
+
+        /** @brief 90061000000000 -> "1d1h1m1s". */
+        inline std::string format_duration_ns(unsigned long long ns, bool negative)
+        {
+            if (ns == 0)
+            {
+                return "0s";
+            }
+            static const struct
+            {
+                const char *name;
+                unsigned long long ns;
+            } units[] = {{"d", 86400000000000ULL}, {"h", 3600000000000ULL}, {"m", 60000000000ULL},
+                         {"s", 1000000000ULL},     {"ms", 1000000ULL},      {"us", 1000ULL},
+                         {"ns", 1ULL}};
+            std::string text = negative ? "-" : "";
+            for (std::size_t i = 0; i < sizeof(units) / sizeof(units[0]); ++i)
+            {
+                if (ns >= units[i].ns)
+                {
+                    text += std::to_string(ns / units[i].ns) + units[i].name;
+                    ns %= units[i].ns;
+                }
+            }
+            return text;
+        }
+
+        /** @brief Nanoseconds as a count of T, for a floating-point rep. */
+        template <typename T>
+        optional<T> duration_from_ns(unsigned long long ns, bool negative, std::true_type /*floating*/)
+        {
+            using Rep = typename T::rep;
+            const long double ticks = static_cast<long double>(ns) * static_cast<long double>(T::period::den) /
+                                      (static_cast<long double>(T::period::num) * 1000000000.0L);
+            return optional<T>(T(static_cast<Rep>(negative ? -ticks : ticks)));
+        }
+        /**
+         * @brief How a duration's tick relates to a nanosecond, worked out while compiling so that only the
+         * arithmetic that applies to this period is ever instantiated (no divide by a constant zero).
+         */
+        template <typename T>
+        struct PeriodScale
+        {
+            static constexpr unsigned long long limit = (std::numeric_limits<unsigned long long>::max)();
+            static constexpr unsigned long long num = static_cast<unsigned long long>(T::period::num);
+            static constexpr unsigned long long den = static_cast<unsigned long long>(T::period::den);
+            static constexpr bool fits = num <= limit / 1000000000ULL;
+            static constexpr unsigned long long ns_per_period = fits ? num * 1000000000ULL : 1ULL;
+            /** 0: a tick is a whole number of nanoseconds. 1: finer than a nanosecond. 2: neither. */
+            static constexpr int kind = !fits ? 2 : (ns_per_period % den == 0 ? 0 : (den % ns_per_period == 0 ? 1 : 2));
+            static constexpr unsigned long long per_tick = kind == 0 ? ns_per_period / den : 1ULL;
+            static constexpr unsigned long long per_ns = kind == 1 ? den / ns_per_period : 1ULL;
+        };
+        template <typename T>
+        bool ticks_from_ns(unsigned long long ns, unsigned long long &ticks, std::integral_constant<int, 0>)
+        {
+            if (ns % PeriodScale<T>::per_tick != 0)
+            {
+                return false;
+            }
+            ticks = ns / PeriodScale<T>::per_tick;
+            return true;
+        }
+        template <typename T>
+        bool ticks_from_ns(unsigned long long ns, unsigned long long &ticks, std::integral_constant<int, 1>)
+        {
+            if (ns > PeriodScale<T>::limit / PeriodScale<T>::per_ns)
+            {
+                return false;
+            }
+            ticks = ns * PeriodScale<T>::per_ns;
+            return true;
+        }
+        template <typename T>
+        bool ticks_from_ns(unsigned long long ns, unsigned long long &ticks, std::integral_constant<int, 2>)
+        {
+            const long double exact = static_cast<long double>(ns) * static_cast<long double>(T::period::den) /
+                                      (static_cast<long double>(T::period::num) * 1000000000.0L);
+            ticks = static_cast<unsigned long long>(exact);
+            return static_cast<long double>(ticks) == exact;
+        }
+        /** @brief ... for an integral rep: only an exact number of ticks is accepted. */
+        template <typename T>
+        optional<T> duration_from_ns(unsigned long long ns, bool negative, std::false_type /*integral*/)
+        {
+            using Rep = typename T::rep;
+            if (negative && !std::is_signed<Rep>::value)
+            {
+                return nullopt;
+            }
+            unsigned long long ticks = 0;
+            if (!ticks_from_ns<T>(ns, ticks, std::integral_constant<int, PeriodScale<T>::kind>()))
+            {
+                return nullopt;
+            }
+            if (ticks > static_cast<unsigned long long>((std::numeric_limits<Rep>::max)()))
+            {
+                return nullopt;
+            }
+            const Rep count = static_cast<Rep>(ticks);
+            return optional<T>(T(negative ? static_cast<Rep>(-count) : count));
+        }
+
+        /** @brief The text of a duration as nanosecond-based units, for default values and help. */
+        template <typename T>
+        std::string duration_text(const T &value)
+        {
+            long double ns = static_cast<long double>(value.count()) * static_cast<long double>(T::period::num) *
+                             1000000000.0L / static_cast<long double>(T::period::den);
+            const bool negative = ns < 0;
+            if (negative)
+            {
+                ns = -ns;
+            }
+            return format_duration_ns(static_cast<unsigned long long>(ns + 0.5L), negative);
+        }
+
+        /** @brief "4096", "64k", "1.5MiB": see ByteSize. */
+        inline bool parse_byte_size(const std::string &text, std::uint64_t &out)
+        {
+            const unsigned long long limit = (std::numeric_limits<std::uint64_t>::max)();
+            std::size_t index = 0;
+            const std::size_t size = text.size();
+            unsigned long long whole = 0;
+            bool digits = false;
+            while (index < size && text[index] >= '0' && text[index] <= '9')
+            {
+                const unsigned digit = static_cast<unsigned>(text[index] - '0');
+                if (whole > (limit - digit) / 10)
+                {
+                    return false;
+                }
+                whole = whole * 10 + digit;
+                digits = true;
+                ++index;
+            }
+            long double fraction = 0;
+            bool has_fraction = false;
+            if (index < size && text[index] == '.')
+            {
+                ++index;
+                long double place = 0.1L;
+                while (index < size && text[index] >= '0' && text[index] <= '9')
+                {
+                    fraction += static_cast<long double>(text[index] - '0') * place;
+                    place /= 10;
+                    has_fraction = true;
+                    ++index;
+                }
+                if (!has_fraction)
+                {
+                    return false;
+                }
+            }
+            if (!digits && !has_fraction)
+            {
+                return false;
+            }
+            while (index < size && text[index] == ' ')
+            {
+                ++index;
+            }
+            const std::string unit = to_lower(text.substr(index));
+            unsigned long long scale = 0;
+            if (unit.empty() || unit == "b")
+            {
+                scale = 1;
+            }
+            else
+            {
+                static const char letters[] = "kmgtp";
+                const std::size_t at = unit.empty() ? std::string::npos : std::string(letters).find(unit[0]);
+                if (at == std::string::npos)
+                {
+                    return false;
+                }
+                const std::string tail = unit.substr(1);
+                unsigned long long base = 0;
+                if (tail.empty() || tail == "ib")
+                {
+                    base = 1024;
+                }
+                else if (tail == "b")
+                {
+                    base = 1000;
+                }
+                else
+                {
+                    return false;
+                }
+                scale = 1;
+                for (std::size_t i = 0; i <= at; ++i)
+                {
+                    scale *= base;
+                }
+            }
+            if (scale == 1 && has_fraction)
+            {
+                return false; // there is no half byte
+            }
+            if (whole > limit / scale)
+            {
+                return false;
+            }
+            unsigned long long bytes = whole * scale;
+            if (has_fraction)
+            {
+                const unsigned long long extra = static_cast<unsigned long long>(fraction * static_cast<long double>(scale) + 0.5L);
+                if (bytes > limit - extra)
+                {
+                    return false;
+                }
+                bytes += extra;
+            }
+            out = bytes;
+            return true;
+        }
+
+        /** @brief How to_string_value() writes a type: 0 by stream, 1 a path, 2 a duration, 3 a named enum, 4 a ByteSize. */
+        template <typename T>
+        struct value_kind
+            : std::integral_constant<int, is_path_like<T>::value                                   ? 1
+                                          : is_duration_like<T>::value                             ? 2
+                                          : (std::is_enum<T>::value && has_enum_names<T>::value)   ? 3
+                                          : std::is_same<T, ByteSize>::value                       ? 4
+                                                                                                   : 0>
+        {
+        };
+
+        template <typename T, int Kind = value_kind<T>::value>
+        struct StreamText
+        {
+            static std::string run(const T &value)
+            {
+                std::ostringstream stream;
+                stream.imbue(std::locale::classic());
+                stream << value;
+                return stream.str();
+            }
+        };
+        template <typename T>
+        struct StreamText<T, 1>
+        {
+            static std::string run(const T &value) { return value.string(); }
+        };
+        template <typename T>
+        struct StreamText<T, 2>
+        {
+            static std::string run(const T &value) { return duration_text(value); }
+        };
+        template <typename T>
+        struct StreamText<T, 3>
+        {
+            static std::string run(const T &value) { return EnumTable<T>::name_of(value); }
+        };
+        template <typename T>
+        struct StreamText<T, 4>
+        {
+            static std::string run(const T &value) { return value.exact(); }
+        };
+
         /** @brief Integers std::to_string prints exactly like a classic-locale stream. */
         template <typename T>
         struct is_plain_integer
@@ -869,13 +1624,7 @@ namespace argparse
         template <typename T, bool = is_plain_integer<T>::value>
         struct Stringify
         {
-            static std::string run(const T &value)
-            {
-                std::ostringstream stream;
-                stream.imbue(std::locale::classic());
-                stream << value;
-                return stream.str();
-            }
+            static std::string run(const T &value) { return StreamText<T>::run(value); }
         };
         template <typename T>
         struct Stringify<T, true>
@@ -1165,8 +1914,14 @@ namespace argparse
         struct Converter<T, typename std::enable_if<std::is_enum<T>::value>::type>
         {
             using Raw = typename std::underlying_type<T>::type;
-            static const char *expected() { return Converter<Raw>::expected(); }
-            static optional<T> run(const std::string &text)
+            static const char *expected() { return expected(has_enum_names<T>()); }
+            static optional<T> run(const std::string &text) { return run(text, has_enum_names<T>()); }
+
+        private:
+            static const char *expected(std::true_type) { return EnumTable<T>::expected(); }
+            static optional<T> run(const std::string &text, std::true_type) { return EnumTable<T>::parse(text); }
+            static const char *expected(std::false_type) { return Converter<Raw>::expected(); }
+            static optional<T> run(const std::string &text, std::false_type)
             {
                 const auto raw = Converter<Raw>::run(text);
                 if (!raw)
@@ -1174,6 +1929,57 @@ namespace argparse
                     return nullopt;
                 }
                 return static_cast<T>(*raw);
+            }
+        };
+
+        template <typename T>
+        struct Converter<T, typename std::enable_if<is_path_like<T>::value>::type>
+        {
+            static const char *expected() { return "a path"; }
+            static optional<T> run(const std::string &text)
+            {
+                if (text.empty())
+                {
+                    return nullopt;
+                }
+                return optional<T>(T(text));
+            }
+        };
+
+        template <typename T>
+        struct Converter<T, typename std::enable_if<is_duration_like<T>::value>::type>
+        {
+            using Rep = typename T::rep;
+            static const char *expected() { return "a duration such as 90s, 250ms, 1.5h or 1h30m"; }
+            static optional<T> run(const std::string &text)
+            {
+                Rep bare{};
+                if (parse_number<Rep>(text, bare))
+                {
+                    return optional<T>(T(bare)); // no unit: a count of this type's own unit
+                }
+                unsigned long long ns = 0;
+                bool negative = false;
+                if (!parse_duration_ns(text, ns, negative))
+                {
+                    return nullopt;
+                }
+                return duration_from_ns<T>(ns, negative, std::is_floating_point<Rep>());
+            }
+        };
+
+        template <>
+        struct Converter<ByteSize>
+        {
+            static const char *expected() { return "a size such as 4096, 64k, 1.5MiB or 4GiB"; }
+            static optional<ByteSize> run(const std::string &text)
+            {
+                std::uint64_t bytes = 0;
+                if (!parse_byte_size(text, bytes))
+                {
+                    return nullopt;
+                }
+                return optional<ByteSize>(ByteSize(bytes));
             }
         };
 
@@ -1186,11 +1992,6 @@ namespace argparse
                                 ErrorCode::Conversion);
         }
 
-        template <typename...>
-        struct make_void
-        {
-            using type = void;
-        };
         template <typename T, typename = void>
         struct has_converter : std::false_type
         {
@@ -1282,6 +2083,47 @@ namespace argparse
             : std::integral_constant<bool, std::is_convertible<A, const char *const *>::value &&
                                                !std::is_convertible<A, char **>::value>
         {
+        };
+
+        /**
+         * @brief Any range of strings as one std::vector<std::string>. Every parse function that takes
+         * tokens funnels through this, so a new container type costs one instantiation, not one per function.
+         */
+        template <typename Range>
+        std::vector<std::string> to_tokens(const Range &tokens)
+        {
+            std::vector<std::string> result;
+            for (const auto &token : tokens)
+            {
+                result.push_back(std::string(token));
+            }
+            return result;
+        }
+
+        /** @brief The tokens as a mutable argv with the program name in front; not a template. */
+        class ArgvBuffer
+        {
+        public:
+            ArgvBuffer(const std::string &program, const std::vector<std::string> &tokens)
+            {
+                m_Storage.reserve(tokens.size() + 1);
+                m_Storage.push_back(program);
+                m_Storage.insert(m_Storage.end(), tokens.begin(), tokens.end());
+                m_Pointers.reserve(m_Storage.size() + 1);
+                for (std::string &text : m_Storage)
+                {
+                    m_Pointers.push_back(&text[0]);
+                }
+                m_Pointers.push_back(nullptr);
+            }
+            ArgvBuffer(const ArgvBuffer &) = delete;
+            ArgvBuffer &operator=(const ArgvBuffer &) = delete;
+            int argc() const { return static_cast<int>(m_Storage.size()); }
+            char **argv() { return m_Pointers.data(); }
+
+        private:
+            std::vector<std::string> m_Storage;
+            std::vector<char *> m_Pointers;
         };
 
         /** @brief What get<T>() and get_if<T>() do for one stored string. */
@@ -1941,12 +2783,20 @@ namespace argparse
     struct ParseFailure
     {
         ErrorCode code = ErrorCode::None; ///< HelpRequested and VersionRequested are reported here too.
-        std::string message;              ///< The error text, or the help or version text.
+        std::string message;              ///< The error text, or the version text; "help requested" for help.
 
         ParseFailure() = default;
         ParseFailure(ErrorCode failure_code, std::string text)
             : code(failure_code), message(std::move(text)) {}
         const char *what() const noexcept { return message.c_str(); }
+
+        /** @brief True for --help and --version: not a mistake, and the program should exit with 0. */
+        bool is_request() const noexcept
+        {
+            return code == ErrorCode::HelpRequested || code == ErrorCode::VersionRequested;
+        }
+        /** @brief 0 for --help and --version, 2 for a mistake: the status run() returns. */
+        int exit_code() const noexcept { return is_request() ? 0 : 2; }
     };
 
 #if ARGPARSE_HAS_STD_EXPECTED
@@ -1986,9 +2836,41 @@ namespace argparse
         E m_Error;
     };
 
+    template <typename T, typename E>
+    class expected;
+
+    namespace detail
+    {
+        /** @brief What transform() returns for a callable whose result type is R: expected<R, E>, or expected<void, E>. */
+        template <typename R, typename E>
+        struct transform_call
+        {
+            using type = expected<typename std::decay<R>::type, E>;
+            template <typename F, typename... Args>
+            static type call(F &&function, Args &&...args)
+            {
+                return type(std::forward<F>(function)(std::forward<Args>(args)...));
+            }
+        };
+        template <typename E>
+        struct transform_call<void, E>
+        {
+            using type = expected<void, E>;
+            template <typename F, typename... Args>
+            static type call(F &&function, Args &&...args)
+            {
+                std::forward<F>(function)(std::forward<Args>(args)...);
+                return type();
+            }
+        };
+    } // namespace detail
+
     /**
      * @brief A value or an error, with the core of std::expected: has_value(),
-     * operator bool, value(), error(), operator*, operator->, value_or().
+     * operator bool, value(), error(), operator*, operator->, value_or(), error_or(),
+     * and the monadic and_then(), or_else(), transform() and transform_error().
+     * (Not provided: emplace(), swap(), comparison with a bare value.) The monadic
+     * functions take any callable, not member pointers.
      */
     template <typename T, typename E>
     class expected
@@ -2059,6 +2941,174 @@ namespace argparse
         {
             return m_Has ? std::move(m_Storage.value) : static_cast<T>(std::forward<U>(fallback));
         }
+        template <typename U>
+        E error_or(U &&fallback) const &
+        {
+            return m_Has ? static_cast<E>(std::forward<U>(fallback)) : m_Storage.error;
+        }
+        template <typename U>
+        E error_or(U &&fallback) &&
+        {
+            return m_Has ? static_cast<E>(std::forward<U>(fallback)) : std::move(m_Storage.error);
+        }
+
+#if ARGPARSE_HAS_DEDUCING_THIS
+        //-- Monadic operations, one template each: Self is expected&, const expected& or expected&&.
+        /** @brief f(value) when there is a value, which returns an expected<U, E>; else this error. */
+        template <typename Self, typename F>
+        auto and_then(this Self &&self, F &&f)
+        {
+            using Result = std::remove_cvref_t<std::invoke_result_t<F, decltype(std::forward_like<Self>(self.m_Storage.value))>>;
+            if (self.m_Has)
+            {
+                return Result(std::forward<F>(f)(std::forward_like<Self>(self.m_Storage.value)));
+            }
+            return Result(unexpected<E>(std::forward_like<Self>(self.m_Storage.error)));
+        }
+
+        /** @brief f(value) wrapped in a new expected; the error passes through. A void f gives expected<void, E>. */
+        template <typename Self, typename F>
+        auto transform(this Self &&self, F &&f)
+        {
+            using Call = detail::transform_call<std::invoke_result_t<F, decltype(std::forward_like<Self>(self.m_Storage.value))>, E>;
+            if (self.m_Has)
+            {
+                return Call::call(std::forward<F>(f), std::forward_like<Self>(self.m_Storage.value));
+            }
+            return typename Call::type(unexpected<E>(std::forward_like<Self>(self.m_Storage.error)));
+        }
+
+        /** @brief This value, or f(error), which returns an expected<T, G>. */
+        template <typename Self, typename F>
+        auto or_else(this Self &&self, F &&f)
+        {
+            using Result = std::remove_cvref_t<std::invoke_result_t<F, decltype(std::forward_like<Self>(self.m_Storage.error))>>;
+            if (self.m_Has)
+            {
+                return Result(std::forward_like<Self>(self.m_Storage.value));
+            }
+            return Result(std::forward<F>(f)(std::forward_like<Self>(self.m_Storage.error)));
+        }
+
+        /** @brief This value, or an expected holding f(error) as its error. */
+        template <typename Self, typename F>
+        auto transform_error(this Self &&self, F &&f)
+        {
+            using Failure = std::remove_cvref_t<std::invoke_result_t<F, decltype(std::forward_like<Self>(self.m_Storage.error))>>;
+            using Other = expected<T, Failure>;
+            if (self.m_Has)
+            {
+                return Other(std::forward_like<Self>(self.m_Storage.value));
+            }
+            return Other(unexpected<Failure>(std::forward<F>(f)(std::forward_like<Self>(self.m_Storage.error))));
+        }
+#else
+        //-- Monadic operations: f(value) -> expected<U, E>, f(error) -> expected<T, G>, ...
+        /** @brief f(value) when there is a value, which returns an expected<U, E>; else this error. */
+        template <typename F>
+        auto and_then(F &&f) & -> decltype(std::forward<F>(f)(std::declval<T &>()))
+        {
+            using Result = decltype(std::forward<F>(f)(std::declval<T &>()));
+            return m_Has ? std::forward<F>(f)(m_Storage.value) : Result(unexpected<E>(m_Storage.error));
+        }
+        template <typename F>
+        auto and_then(F &&f) const & -> decltype(std::forward<F>(f)(std::declval<const T &>()))
+        {
+            using Result = decltype(std::forward<F>(f)(std::declval<const T &>()));
+            return m_Has ? std::forward<F>(f)(m_Storage.value) : Result(unexpected<E>(m_Storage.error));
+        }
+        template <typename F>
+        auto and_then(F &&f) && -> decltype(std::forward<F>(f)(std::declval<T &&>()))
+        {
+            using Result = decltype(std::forward<F>(f)(std::declval<T &&>()));
+            return m_Has ? std::forward<F>(f)(std::move(m_Storage.value))
+                         : Result(unexpected<E>(std::move(m_Storage.error)));
+        }
+
+        /** @brief f(value) wrapped in a new expected; the error passes through. A void f gives expected<void, E>. */
+        template <typename F>
+        auto transform(F &&f) & -> typename detail::transform_call<decltype(std::forward<F>(f)(std::declval<T &>())), E>::type
+        {
+            using Call = detail::transform_call<decltype(std::forward<F>(f)(std::declval<T &>())), E>;
+            if (m_Has)
+            {
+                return Call::call(std::forward<F>(f), m_Storage.value);
+            }
+            return typename Call::type(unexpected<E>(m_Storage.error));
+        }
+        template <typename F>
+        auto transform(F &&f) const & -> typename detail::transform_call<decltype(std::forward<F>(f)(std::declval<const T &>())), E>::type
+        {
+            using Call = detail::transform_call<decltype(std::forward<F>(f)(std::declval<const T &>())), E>;
+            if (m_Has)
+            {
+                return Call::call(std::forward<F>(f), m_Storage.value);
+            }
+            return typename Call::type(unexpected<E>(m_Storage.error));
+        }
+        template <typename F>
+        auto transform(F &&f) && -> typename detail::transform_call<decltype(std::forward<F>(f)(std::declval<T &&>())), E>::type
+        {
+            using Call = detail::transform_call<decltype(std::forward<F>(f)(std::declval<T &&>())), E>;
+            if (m_Has)
+            {
+                return Call::call(std::forward<F>(f), std::move(m_Storage.value));
+            }
+            return typename Call::type(unexpected<E>(std::move(m_Storage.error)));
+        }
+
+        /** @brief This value, or f(error), which returns an expected<T, G>. */
+        template <typename F>
+        auto or_else(F &&f) & -> decltype(std::forward<F>(f)(std::declval<E &>()))
+        {
+            using Result = decltype(std::forward<F>(f)(std::declval<E &>()));
+            return m_Has ? Result(m_Storage.value) : std::forward<F>(f)(m_Storage.error);
+        }
+        template <typename F>
+        auto or_else(F &&f) const & -> decltype(std::forward<F>(f)(std::declval<const E &>()))
+        {
+            using Result = decltype(std::forward<F>(f)(std::declval<const E &>()));
+            return m_Has ? Result(m_Storage.value) : std::forward<F>(f)(m_Storage.error);
+        }
+        template <typename F>
+        auto or_else(F &&f) && -> decltype(std::forward<F>(f)(std::declval<E &&>()))
+        {
+            using Result = decltype(std::forward<F>(f)(std::declval<E &&>()));
+            return m_Has ? Result(std::move(m_Storage.value)) : std::forward<F>(f)(std::move(m_Storage.error));
+        }
+
+        /** @brief This value, or an expected holding f(error) as its error. */
+        template <typename F>
+        auto transform_error(F &&f) & -> expected<T, typename std::decay<decltype(std::forward<F>(f)(std::declval<E &>()))>::type>
+        {
+            using Other = expected<T, typename std::decay<decltype(std::forward<F>(f)(std::declval<E &>()))>::type>;
+            using Failure = typename Other::error_type;
+            return m_Has ? Other(m_Storage.value) : Other(unexpected<Failure>(std::forward<F>(f)(m_Storage.error)));
+        }
+        template <typename F>
+        auto transform_error(F &&f) const & -> expected<T, typename std::decay<decltype(std::forward<F>(f)(std::declval<const E &>()))>::type>
+        {
+            using Other = expected<T, typename std::decay<decltype(std::forward<F>(f)(std::declval<const E &>()))>::type>;
+            using Failure = typename Other::error_type;
+            return m_Has ? Other(m_Storage.value) : Other(unexpected<Failure>(std::forward<F>(f)(m_Storage.error)));
+        }
+        template <typename F>
+        auto transform_error(F &&f) && -> expected<T, typename std::decay<decltype(std::forward<F>(f)(std::declval<E &&>()))>::type>
+        {
+            using Other = expected<T, typename std::decay<decltype(std::forward<F>(f)(std::declval<E &&>()))>::type>;
+            using Failure = typename Other::error_type;
+            return m_Has ? Other(std::move(m_Storage.value))
+                         : Other(unexpected<Failure>(std::forward<F>(f)(std::move(m_Storage.error))));
+        }
+
+#endif // ARGPARSE_HAS_DEDUCING_THIS
+
+        friend bool operator==(const expected &lhs, const expected &rhs)
+        {
+            return lhs.m_Has == rhs.m_Has &&
+                   (lhs.m_Has ? lhs.m_Storage.value == rhs.m_Storage.value : lhs.m_Storage.error == rhs.m_Storage.error);
+        }
+        friend bool operator!=(const expected &lhs, const expected &rhs) { return !(lhs == rhs); }
 
     private:
         void check() const
@@ -2111,6 +3161,79 @@ namespace argparse
         } m_Storage;
         bool m_Has;
     };
+
+    /** @brief Success without a value: what a handler that only reports failure returns. */
+    template <typename E>
+    class expected<void, E>
+    {
+    public:
+        using value_type = void;
+        using error_type = E;
+        using unexpected_type = unexpected<E>;
+
+        expected() noexcept {}
+        template <typename G>
+        expected(unexpected<G> failure) : m_Error(E(std::move(failure).error())) {}
+
+        bool has_value() const noexcept { return !m_Error; }
+        explicit operator bool() const noexcept { return !m_Error; }
+        void operator*() const noexcept {}
+        void value() const
+        {
+            if (m_Error)
+            {
+                throw bad_expected_access<E>(*m_Error);
+            }
+        }
+        E &error() & noexcept { return *m_Error; }
+        const E &error() const & noexcept { return *m_Error; }
+        E &&error() && noexcept { return std::move(*m_Error); }
+        template <typename U>
+        E error_or(U &&fallback) const &
+        {
+            return m_Error ? *m_Error : static_cast<E>(std::forward<U>(fallback));
+        }
+
+        /** @brief f() when successful, which returns an expected<U, E>; else this error. */
+        template <typename F>
+        auto and_then(F &&f) const -> decltype(std::forward<F>(f)())
+        {
+            using Result = decltype(std::forward<F>(f)());
+            return m_Error ? Result(unexpected<E>(*m_Error)) : std::forward<F>(f)();
+        }
+        template <typename F>
+        auto transform(F &&f) const -> typename detail::transform_call<decltype(std::forward<F>(f)()), E>::type
+        {
+            using Call = detail::transform_call<decltype(std::forward<F>(f)()), E>;
+            if (!m_Error)
+            {
+                return Call::call(std::forward<F>(f));
+            }
+            return typename Call::type(unexpected<E>(*m_Error));
+        }
+        template <typename F>
+        auto or_else(F &&f) const -> decltype(std::forward<F>(f)(std::declval<const E &>()))
+        {
+            using Result = decltype(std::forward<F>(f)(std::declval<const E &>()));
+            return m_Error ? std::forward<F>(f)(*m_Error) : Result();
+        }
+        template <typename F>
+        auto transform_error(F &&f) const -> expected<void, typename std::decay<decltype(std::forward<F>(f)(std::declval<const E &>()))>::type>
+        {
+            using Other = expected<void, typename std::decay<decltype(std::forward<F>(f)(std::declval<const E &>()))>::type>;
+            using Failure = typename Other::error_type;
+            return m_Error ? Other(unexpected<Failure>(std::forward<F>(f)(*m_Error))) : Other();
+        }
+
+        friend bool operator==(const expected &lhs, const expected &rhs)
+        {
+            return lhs.has_value() == rhs.has_value() && (lhs.has_value() || *lhs.m_Error == *rhs.m_Error);
+        }
+        friend bool operator!=(const expected &lhs, const expected &rhs) { return !(lhs == rhs); }
+
+    private:
+        optional<E> m_Error;
+    };
 #endif // ARGPARSE_HAS_STD_EXPECTED
 
     // C++14 and later give the fields default values, so a designated initializer that names a
@@ -2159,6 +3282,196 @@ namespace argparse
     /** @brief Command-line tokens held in any container, array or span of strings. */
     template <typename R>
     concept TokenRange = detail::is_token_range<R>::value;
+#endif
+
+
+    //-----------------------------------------------------------------------------
+    // [SECTION] Lazy value ranges
+    //-----------------------------------------------------------------------------
+
+    namespace detail
+    {
+#if ARGPARSE_HAS_RANGES
+        using view_base = std::ranges::view_base;
+#else
+        struct view_base
+        {
+        };
+#endif
+        /** @brief Writes text to a C stream. With <print> it goes through std::print, which writes Unicode to a Windows console. */
+        inline void write_text(std::FILE *stream, const std::string &text)
+        {
+#if ARGPARSE_HAS_PRINT
+            std::print(stream, "{}", text);
+#else
+            std::fwrite(text.data(), 1, text.size(), stream);
+#endif
+        }
+        template <typename C>
+        auto reserve_if_possible(C &container, std::size_t count, int) -> decltype(container.reserve(count), void())
+        {
+            container.reserve(count);
+        }
+        template <typename C>
+        void reserve_if_possible(C &, std::size_t, long)
+        {
+        }
+    } // namespace detail
+
+    /**
+     * @brief The values of one argument as T, converted one at a time as you go: no vector, no copy
+     * of the text, no allocation until you ask for one. From Namespace::Value::values<T>(). It is a
+     * random-access range of T (and a std::ranges::view when <ranges> is in use, see ARGPARSE_WITH_RANGES),
+     * so it works in a range-for, with the standard algorithms and with views.
+     *
+     * A value that does not convert throws ArgumentError when it is reached. An argument checked while
+     * parsing (bind(), type<T>()) cannot fail. The range points into the Namespace it came from and is
+     * valid as long as that Namespace is, like a string_view.
+     *
+     * @code
+     * for (int n : args["nums"].values<int>()) total += n;
+     * auto first = args["names"].values<const std::string &>().front();   // no copy
+     * std::vector<long> all = args["ids"].values<long>().to<std::vector<long>>();
+     * @endcode
+     */
+    template <typename T>
+    class ValueRange : public detail::view_base
+    {
+    public:
+        using value_type = typename std::decay<T>::type;
+
+        class iterator
+        {
+        public:
+            using iterator_category = std::input_iterator_tag;
+#if ARGPARSE_CPLUSPLUS >= 202002L
+            using iterator_concept = std::random_access_iterator_tag;
+#endif
+            using value_type = typename std::decay<T>::type;
+            using difference_type = std::ptrdiff_t;
+            using pointer = void;
+            using reference = T;
+
+            iterator() = default;
+
+            reference operator*() const { return detail::As<T>::get((*m_Values)[m_Index], *m_Name); }
+            reference operator[](difference_type offset) const { return *(*this + offset); }
+
+            iterator &operator++()
+            {
+                ++m_Index;
+                return *this;
+            }
+            iterator operator++(int)
+            {
+                iterator before = *this;
+                ++m_Index;
+                return before;
+            }
+            iterator &operator--()
+            {
+                --m_Index;
+                return *this;
+            }
+            iterator operator--(int)
+            {
+                iterator before = *this;
+                --m_Index;
+                return before;
+            }
+            iterator &operator+=(difference_type offset)
+            {
+                m_Index = static_cast<std::size_t>(static_cast<difference_type>(m_Index) + offset);
+                return *this;
+            }
+            iterator &operator-=(difference_type offset) { return *this += -offset; }
+            friend iterator operator+(iterator it, difference_type offset) { return it += offset; }
+            friend iterator operator+(difference_type offset, iterator it) { return it += offset; }
+            friend iterator operator-(iterator it, difference_type offset) { return it -= offset; }
+            friend difference_type operator-(const iterator &lhs, const iterator &rhs)
+            {
+                return static_cast<difference_type>(lhs.m_Index) - static_cast<difference_type>(rhs.m_Index);
+            }
+            friend bool operator==(const iterator &lhs, const iterator &rhs) { return lhs.m_Index == rhs.m_Index; }
+            friend bool operator!=(const iterator &lhs, const iterator &rhs) { return lhs.m_Index != rhs.m_Index; }
+            friend bool operator<(const iterator &lhs, const iterator &rhs) { return lhs.m_Index < rhs.m_Index; }
+            friend bool operator>(const iterator &lhs, const iterator &rhs) { return lhs.m_Index > rhs.m_Index; }
+            friend bool operator<=(const iterator &lhs, const iterator &rhs) { return lhs.m_Index <= rhs.m_Index; }
+            friend bool operator>=(const iterator &lhs, const iterator &rhs) { return lhs.m_Index >= rhs.m_Index; }
+
+        private:
+            friend class ValueRange;
+            iterator(const std::vector<std::string> *values, const std::string *name, std::size_t index) noexcept
+                : m_Values(values), m_Name(name), m_Index(index) {}
+
+            const std::vector<std::string> *m_Values = nullptr;
+            const std::string *m_Name = nullptr;
+            std::size_t m_Index = 0;
+        };
+        using const_iterator = iterator;
+
+        ValueRange() = default;
+        ValueRange(const std::vector<std::string> &values, const std::string &name) noexcept
+            : m_Values(&values), m_Name(&name) {}
+
+        iterator begin() const noexcept { return iterator(m_Values, m_Name, 0); }
+        iterator end() const noexcept { return iterator(m_Values, m_Name, size()); }
+        std::size_t size() const noexcept { return m_Values == nullptr ? 0 : m_Values->size(); }
+        bool empty() const noexcept { return size() == 0; }
+        /** @brief The i-th value; throws ArgumentError if it does not convert. Not range checked, like std::vector. */
+        T operator[](std::size_t index) const { return *(begin() + static_cast<std::ptrdiff_t>(index)); }
+        T front() const { return (*this)[0]; }
+        T back() const { return (*this)[size() - 1]; }
+        /** @brief The text as stored. */
+        const std::vector<std::string> &raw() const noexcept
+        {
+            static const std::vector<std::string> none;
+            return m_Values == nullptr ? none : *m_Values;
+        }
+
+        /** @brief Every value in a container: `.to<std::vector<int>>()`, `.to<std::set<int>>()`. Throws like operator*. */
+        template <typename Container>
+        Container to() const
+        {
+            Container result;
+            detail::reserve_if_possible(result, size(), 0);
+            for (iterator it = begin(), last = end(); it != last; ++it)
+            {
+                result.insert(result.end(), *it);
+            }
+            return result;
+        }
+        /** @brief A std::vector of the values. */
+        std::vector<value_type> to_vector() const { return to<std::vector<value_type>>(); }
+        /** @brief The values as a vector, or nullopt if any of them does not convert. */
+        optional<std::vector<value_type>> try_to_vector() const
+        {
+            std::vector<value_type> result;
+            result.reserve(size());
+            for (const std::string &text : raw())
+            {
+                optional<value_type> one = detail::As<value_type>::try_get(text);
+                if (!one)
+                {
+                    return nullopt;
+                }
+                result.push_back(std::move(*one));
+            }
+            return optional<std::vector<value_type>>(std::move(result));
+        }
+
+    private:
+        const std::vector<std::string> *m_Values = nullptr;
+        const std::string *m_Name = nullptr;
+    };
+
+#if ARGPARSE_HAS_RANGES
+    namespace ranges_check
+    {
+        static_assert(std::ranges::random_access_range<ValueRange<int>>, "ValueRange is a random-access range");
+        static_assert(std::ranges::view<ValueRange<int>>, "ValueRange is a view");
+        static_assert(std::ranges::sized_range<ValueRange<int>>, "ValueRange is sized");
+    } // namespace ranges_check
 #endif
 
     //-----------------------------------------------------------------------------
@@ -2311,6 +3624,13 @@ namespace argparse
                     }
                     return detail::As<T>::try_get(m_Entry->values.front());
                 }
+                /** @brief Every value as T, one at a time and on demand: see ValueRange. */
+                template <typename T>
+                ARGPARSE_REQUIRES(Convertible<T>)
+                ARGPARSE_NODISCARD ValueRange<T> values() const
+                {
+                    return ValueRange<T>(m_Entry->values, m_Entry->name);
+                }
                 /** @brief Every value as T. */
                 template <typename T>
                 ARGPARSE_REQUIRES(Convertible<T>)
@@ -2425,13 +3745,30 @@ namespace argparse
 
             struct Check
             {
-                std::function<bool(const std::string &)> callback;
+                argparse::callback<bool(const std::string &)> predicate;
                 std::string message;
                 std::string expected; ///< From a Validator; added to the default message.
             };
 
         public:
+#if ARGPARSE_HAS_MOVE_ONLY_FUNCTION
+            // A check() may own move-only state, so an Argument can be moved but not copied.
+            // (`auto a = parser.add_argument("x");` copied before; write `auto &a`.)
+            Argument() = default;
+            Argument(const Argument &) = delete;
+            Argument &operator=(const Argument &) = delete;
+            Argument(Argument &&) noexcept = default;
+            Argument &operator=(Argument &&) noexcept = default;
+#endif
             Argument &help(const std::string &text);
+#if ARGPARSE_HAS_FORMAT
+            /** @brief help() from a std::format string, checked when you compile: `.helpf("at most {} jobs", limit)`. */
+            template <typename... Args>
+            Argument &helpf(std::format_string<Args...> pattern, Args &&...args)
+            {
+                return help(std::format(pattern, std::forward<Args>(args)...));
+            }
+#endif
             Argument &hidden(bool value = true);
             Argument &required(bool value = true);
             Argument &metavar(const std::string &text);
@@ -2478,7 +3815,7 @@ namespace argparse
             Argument &choices(std::initializer_list<std::string> values);
 
             /** @brief Adds a validator. Multiple calls compose (AND). */
-            Argument &check(std::function<bool(const std::string &)> validator,
+            Argument &check(callback<bool(const std::string &)> validator,
                             const std::string &message = "");
 
             Argument &depends_on(const std::string &name);
@@ -2535,6 +3872,8 @@ namespace argparse
                               "not string_view or const char *; see converter<T> in the README");
                 using Element = typename detail::bind_traits<T>::Element;
                 add_bind_check<Element>(std::is_same<Element, std::string>());
+                add_enum_choices<Element>(std::integral_constant<bool, std::is_enum<Element>::value &&
+                                                                           detail::has_enum_names<Element>::value>());
                 Extras &extras = mutable_extras();
                 extras.bind_apply = &Argument::apply_bound<T>;
                 extras.bind_target = &target;
@@ -2546,6 +3885,14 @@ namespace argparse
             const std::vector<std::string> &option_names() const { return m_OptionNames; }
 
         private:
+            template <typename E>
+            void add_enum_choices(std::false_type) {}
+            /** @brief An enum with names offers them as the choices: help lists them and completion suggests them. */
+            template <typename E>
+            void add_enum_choices(std::true_type)
+            {
+                mutable_extras().choices = detail::EnumTable<E>::names();
+            }
             template <typename E>
             void add_bind_check(std::true_type) {} // text always converts to a string
             template <typename E>
@@ -2701,6 +4048,8 @@ namespace argparse
 
         using InteractiveHandler =
             std::function<optional<std::string>(const Argument &)>;
+        /** @brief What the parser stores for an InteractiveHandler: move-only callables fit in C++23. */
+        using InteractiveCallback = detail::callback_for<InteractiveHandler>;
 
     public:
         explicit ArgumentParser(std::string program = "",
@@ -2735,7 +4084,7 @@ namespace argparse
         /** @brief Enables the built-in std::cin prompt with a retry limit. */
         ArgumentParser &interactive(bool value = true);
         /** @brief Installs a custom prompt callback. */
-        ArgumentParser &interactive(InteractiveHandler handler);
+        ArgumentParser &interactive(InteractiveCallback handler);
         /**
          * @brief Installs a function or lambda as the prompt.
          * @details Without this a plain function converts to bool and silently
@@ -2744,11 +4093,11 @@ namespace argparse
         template <typename Handler,
                   typename = typename std::enable_if<
                       !std::is_same<typename std::decay<Handler>::type, bool>::value &&
-                      !std::is_same<typename std::decay<Handler>::type, InteractiveHandler>::value &&
-                      std::is_constructible<InteractiveHandler, Handler>::value>::type>
+                      !std::is_same<typename std::decay<Handler>::type, InteractiveCallback>::value &&
+                      std::is_constructible<InteractiveCallback, Handler>::value>::type>
         ArgumentParser &interactive(Handler &&handler)
         {
-            return interactive(InteractiveHandler(std::forward<Handler>(handler)));
+            return interactive(InteractiveCallback(std::forward<Handler>(handler)));
         }
 
         //-- Value sources ----------------------------------------------------------
@@ -2763,7 +4112,7 @@ namespace argparse
          * command line, sources above the environment, environment, config_option
          * file, other sources, default. Subcommands use their parents' sources.
          */
-        ArgumentParser &add_source(ValueProvider source, bool above_environment = false);
+        ArgumentParser &add_source(detail::callback_for<ValueProvider> source, bool above_environment = false);
         /** @brief Adds the settings of a file, read now, as a source. */
         ArgumentParser &config_file(const std::string &path, bool required = false);
         /**
@@ -2774,13 +4123,35 @@ namespace argparse
 
         //-- Output hooks (inherited by subcommands) --------------------------------
         /** @brief Replaces the help layout used by format_help() and print_help(). */
-        ArgumentParser &help_renderer(HelpRenderer renderer);
+        ArgumentParser &help_renderer(detail::callback_for<HelpRenderer> renderer);
         /** @brief The data a help renderer receives. */
         HelpModel help_model(optional<bool> show_hidden = nullopt) const;
         using ErrorFormatter =
             std::function<std::string(const ArgumentError &error, const ArgumentParser &parser)>;
         /** @brief Replaces the text built by format_error(). */
-        ArgumentParser &error_formatter(ErrorFormatter formatter);
+        ArgumentParser &error_formatter(detail::callback_for<ErrorFormatter> formatter);
+#if ARGPARSE_HAS_FORMAT
+        /**
+         * @brief The error text from a std::format string, checked when you compile. {0} is the program
+         * name, {1} the message and {2} the name of the error code (see error_code_name()). Write the
+         * newline yourself.
+         *
+         * @code
+         * parser.error_format("{0}: {1} [{2}]\n");   // tool: unrecognized argument: --x [unknown-option]
+         * @endcode
+         */
+        ArgumentParser &error_format(std::format_string<std::string_view, std::string_view, std::string_view> pattern)
+        {
+            return error_formatter(
+                [text = std::string(pattern.get())](const ArgumentError &error, const ArgumentParser &parser)
+                {
+                    const std::string_view program = parser.m_Program;
+                    const std::string_view message = error.what();
+                    const std::string_view code = error_code_name(error.code());
+                    return std::vformat(text, std::make_format_args(program, message, code));
+                });
+        }
+#endif
 
         //-- Conventions (inherited by subcommands) ---------------------------------
         /** @brief GNU: accept any unambiguous prefix of a long option. */
@@ -2796,7 +4167,7 @@ namespace argparse
         //-- Commands ---------------------------------------------------------------
         using CommandHandler = std::function<int(const Context &context)>;
         /** @brief What run() calls when this command is the one selected. */
-        ArgumentParser &on_run(CommandHandler handler);
+        ArgumentParser &on_run(detail::callback_for<CommandHandler> handler);
         /**
          * @brief Parses, then calls the selected command's handler and returns its
          * result. Help and version go to out (returns 0), errors to err (2).
@@ -2804,6 +4175,27 @@ namespace argparse
          */
         int run(int argc, char **argv, std::ostream &out = std::cout,
                 std::ostream &err = std::cerr);
+        /**
+         * @brief Prints what run() prints for a failed try_parse(): the help of the command
+         * reached, the version, or the formatted error. Returns failure.exit_code().
+         *
+         * @code
+         * auto outcome = parser.try_parse(argc, argv)
+         *                    .transform([](const argparse::ArgumentParser::Namespace &args)
+         *                               { return work(args); });
+         * return outcome ? *outcome : parser.report(outcome.error());
+         * @endcode
+         */
+        int report(const ParseFailure &failure, std::ostream &out = std::cout,
+                   std::ostream &err = std::cerr);
+        /** @brief report() to C streams: `return parser.report(failure, stdout, stderr);`. */
+        int report(const ParseFailure &failure, std::FILE *out, std::FILE *err)
+        {
+            bool to_out = false;
+            const std::string text = report_text(failure, to_out);
+            detail::write_text(to_out ? out : err, text);
+            return failure.exit_code();
+        }
         /** @brief The deepest command reached by the last parse, errors included. */
         ArgumentParser &active_command();
         const ArgumentParser &active_command() const;
@@ -2847,16 +4239,17 @@ namespace argparse
 #define ARGPARSE_TOKEN_OVERLOADS(Attr, Return, fn)                                                            \
     Attr Return fn(const std::vector<std::string> &tokens)                                                     \
     {                                                                                                          \
-        return call_with(tokens, [this](int count, char **values) -> Return { return fn(count, values); });   \
+        detail::ArgvBuffer buffer(m_Program, tokens);                                                          \
+        return fn(buffer.argc(), buffer.argv());                                                               \
     }                                                                                                          \
     Attr Return fn(std::initializer_list<const char *> tokens)                                                 \
     {                                                                                                          \
-        return call_with(tokens, [this](int count, char **values) -> Return { return fn(count, values); });   \
+        return fn(detail::to_tokens(tokens));                                                                  \
     }                                                                                                          \
     template <typename Range, typename = typename std::enable_if<detail::is_token_range<Range>::value>::type> \
     Attr Return fn(const Range &tokens)                                                                        \
     {                                                                                                          \
-        return call_with(tokens, [this](int count, char **values) -> Return { return fn(count, values); });   \
+        return fn(detail::to_tokens(tokens));                                                                  \
     }                                                                                                          \
     template <typename Argv, typename = typename std::enable_if<detail::is_const_argv<Argv>::value>::type>   \
     Attr Return fn(int argc, Argv argv)                                                                        \
@@ -2971,6 +4364,9 @@ namespace argparse
 
         void print_help(std::ostream &stream = std::cout) const;
         void print_usage(std::ostream &stream = std::cout) const;
+        /** @brief print_help() to a C stream: `parser.print_help(stderr)`. Uses std::print where there is one. */
+        void print_help(std::FILE *stream) const { detail::write_text(stream, format_help()); }
+        void print_usage(std::FILE *stream) const { detail::write_text(stream, format_usage()); }
 
         /** @brief Formats a parse error together with the usage line. */
         ARGPARSE_NODISCARD std::string format_error(const ArgumentError &error) const;
@@ -3001,19 +4397,19 @@ namespace argparse
         /** @brief Optional features; allocated only when one is used. */
         struct Hooks
         {
-            std::vector<std::pair<ValueProvider, bool>> sources; ///< source, above env
+            std::vector<std::pair<detail::callback_for<ValueProvider>, bool>> sources; ///< source, above env
             std::string config_option;
             std::shared_ptr<const ConfigFile> config; ///< Loaded by the current parse.
             bool config_loaded = false;
             bool abbrev = false;
             bool posix = false;
-            HelpRenderer help_renderer;
-            ErrorFormatter error_formatter;
-            CommandHandler handler;
+            detail::callback_for<HelpRenderer> help_renderer;
+            detail::callback_for<ErrorFormatter> error_formatter;
+            detail::callback_for<CommandHandler> handler;
             std::string version;
             // Installed by the setters that need them, so a program that never
             // calls those does not link the code behind them.
-            std::string (*render_help)(const ArgumentParser &, const HelpRenderer &,
+            std::string (*render_help)(const ArgumentParser &, const detail::callback_for<HelpRenderer> &,
                                        optional<bool>) = nullptr;
             External external = nullptr;
         };
@@ -3023,7 +4419,7 @@ namespace argparse
         static void label(const Argument &arg, std::string &name, std::string &metavar);
         template <typename Sink>
         void describe(Sink &sink, bool include_hidden) const;
-        static std::string render_model(const ArgumentParser &parser, const HelpRenderer &renderer,
+        static std::string render_model(const ArgumentParser &parser, const detail::callback_for<HelpRenderer> &renderer,
                                         optional<bool> show_hidden);
         static bool resolve_external(ArgumentParser &parser, Argument *arg, int step);
         External external_hook() const;
@@ -3060,26 +4456,8 @@ namespace argparse
         [[noreturn]] void fail_group(const ArgumentGroup &group, bool too_many) const;
 
         Argument &register_argument(std::vector<std::string> names);
-
-        /** @brief Runs fn(argc, argv) over a copy of the tokens, with the program name in front. */
-        template <typename Tokens, typename Fn>
-        auto call_with(const Tokens &tokens, Fn fn) -> decltype(fn(0, static_cast<char **>(nullptr)))
-        {
-            std::vector<std::string> storage;
-            storage.push_back(m_Program);
-            for (const auto &token : tokens)
-            {
-                storage.push_back(std::string(token));
-            }
-            std::vector<char *> pointers;
-            pointers.reserve(storage.size() + 1);
-            for (std::string &text : storage)
-            {
-                pointers.push_back(&text[0]);
-            }
-            pointers.push_back(nullptr);
-            return fn(static_cast<int>(storage.size()), pointers.data());
-        }
+        /** @brief What report() prints for a failure, and whether it goes to the output (true) or error stream. */
+        std::string report_text(const ParseFailure &failure, bool &to_out);
 
         /** @brief After a successful parse: copies values into the bind() targets, subcommands included. */
         void apply_bindings()
@@ -3143,7 +4521,7 @@ namespace argparse
         std::vector<std::string> m_UnknownArgs;
         std::vector<std::string> m_UnknownOptions;
         std::vector<std::string> m_UnknownPositionals;
-        InteractiveHandler m_InteractiveHandler;
+        InteractiveCallback m_InteractiveHandler;
         std::unique_ptr<Hooks> m_Hooks;
         ArgumentParser *m_Parent{nullptr}; ///< Enclosing command.
         ArgumentParser *m_Active{nullptr}; ///< Subcommand the last parse entered.
@@ -3273,6 +4651,24 @@ namespace argparse
      * moved; the underlying ArgumentParser (groups, subcommands, formatters) is
      * reachable through parser().
      */
+    template <typename Options, typename T>
+    class Opt;
+
+    namespace detail
+    {
+        /** @brief cli.add(each) for a list of opt() values. */
+        template <typename Cli>
+        void add_each(Cli &)
+        {
+        }
+        template <typename Cli, typename First, typename... Rest>
+        void add_each(Cli &cli, const First &first, const Rest &...rest)
+        {
+            cli.add(first);
+            add_each(cli, rest...);
+        }
+    } // namespace detail
+
     template <typename Options>
     class Typed
     {
@@ -3298,6 +4694,19 @@ namespace argparse
         Argument &add(T Options::*member, const ArgSpec &spec)
         {
             return m_Parser.add(spec).bind(m_Value.get()->*member);
+        }
+        /** @brief Adds an option written with argparse::opt(). */
+        template <typename T>
+        Argument &add(const Opt<Options, T> &option)
+        {
+            return option.apply_to(*this);
+        }
+        /** @brief Adds a whole table of opt() values. */
+        template <typename... Table>
+        Typed &add_all(const Table &...table)
+        {
+            detail::add_each(*this, table...);
+            return *this;
         }
 
         /** @brief Parses and returns the values; throws ArgumentError like parse_args(). */
@@ -3363,6 +4772,640 @@ namespace argparse
         std::unique_ptr<Options> m_Value; ///< Stable address: the bindings point here.
         Options m_Initial;
     };
+
+
+    //-----------------------------------------------------------------------------
+    // [SECTION] Declarative option table
+    //-----------------------------------------------------------------------------
+
+    /** @brief Program name, description and version for make_cli() and parse(). */
+    struct About
+    {
+        std::string program;
+        std::string description;
+        std::string version; ///< Non-empty adds --version.
+
+        /** @brief `{"tool", "what it does", "tool 1.0"}`: the last two are optional. */
+        About(std::string program_name = "", std::string text = "", std::string version_text = "")
+            : program(std::move(program_name)), description(std::move(text)), version(std::move(version_text)) {}
+    };
+
+    namespace detail
+    {
+        enum class OptKind : std::uint8_t
+        {
+            Value,  ///< --name VALUE
+            Flag,   ///< --name, a bool member set to true
+            Count,  ///< -vvv, an integer member counting the occurrences
+            Append, ///< --name A --name B, a vector member
+        };
+
+        template <typename T>
+        struct opt_default_kind
+        {
+            static constexpr OptKind value = OptKind::Value;
+        };
+        template <>
+        struct opt_default_kind<bool>
+        {
+            static constexpr OptKind value = OptKind::Flag;
+        };
+        template <typename U, typename A>
+        struct opt_default_kind<std::vector<U, A>>
+        {
+            static constexpr OptKind value = OptKind::Append;
+        };
+
+    } // namespace detail
+
+    /**
+     * @brief One option of a struct, as a value you can keep in a table. Make one with opt(), refine it
+     * with the chainable setters (each returns a modified copy), add it to a Typed or give it to
+     * make_cli() and parse().
+     *
+     * The kind follows the member's type: a bool is a flag, a std::vector repeats the option
+     * (`-I a -I b`), anything else takes one value. A single name that does not start with '-' is an operand.
+     */
+    template <typename Options, typename T>
+    class Opt
+    {
+    public:
+        using Member = T Options::*;
+
+        Opt(Member member, std::vector<std::string> names)
+            : m_Member(member), m_Names(std::move(names)), m_Kind(detail::opt_default_kind<T>::value) {}
+
+        Opt help(std::string text) const { return with([&](Opt &o) { o.m_Help = std::move(text); }); }
+#if ARGPARSE_HAS_FORMAT
+        /** @brief help() from a std::format string, checked when you compile: `.helpf("at most {} jobs", limit)`. */
+        template <typename... Args>
+        Opt helpf(std::format_string<Args...> pattern, Args &&...args) const
+        {
+            return help(std::format(pattern, std::forward<Args>(args)...));
+        }
+#endif
+        Opt metavar(std::string text) const { return with([&](Opt &o) { o.m_Metavar = std::move(text); }); }
+        /** @brief Text shown as the default and used if the member's own value is not wanted: "4". */
+        Opt default_text(std::string text) const { return with([&](Opt &o) { o.m_Default = std::move(text); o.m_HasDefault = true; }); }
+        Opt env(std::string variable) const { return with([&](Opt &o) { o.m_Env = std::move(variable); }); }
+        Opt nargs(std::string pattern) const { return with([&](Opt &o) { o.m_Nargs = std::move(pattern); }); }
+        Opt choices(std::vector<std::string> values) const { return with([&](Opt &o) { o.m_Choices = std::move(values); }); }
+        Opt required(bool value = true) const { return with([&](Opt &o) { o.m_Required = value; }); }
+        Opt hidden(bool value = true) const { return with([&](Opt &o) { o.m_Hidden = value; }); }
+        Opt negatable(bool value = true) const { return with([&](Opt &o) { o.m_Negatable = value; }); }
+        Opt global(bool value = true) const { return with([&](Opt &o) { o.m_Global = value; }); }
+        /** @brief Counts occurrences into an integer member: -vvv gives 3. */
+        Opt count() const
+        {
+            static_assert(std::is_integral<T>::value && !std::is_same<T, bool>::value,
+                          "argparse::Opt::count() needs an integer member");
+            return with([](Opt &o) { o.m_Kind = detail::OptKind::Count; });
+        }
+        /** @brief Repeats: --name a --name b. */
+        Opt append() const { return with([](Opt &o) { o.m_Kind = detail::OptKind::Append; }); }
+        /** @brief Takes one value, whatever the member's type. */
+        Opt single() const { return with([](Opt &o) { o.m_Kind = detail::OptKind::Value; }); }
+        /** @brief A check on each value, as for Argument::check(). */
+        Opt check(Validator validator, std::string message = "") const
+        {
+            return with([&](Opt &o) { o.m_Checks.push_back(std::make_pair(std::move(validator), std::move(message))); });
+        }
+
+        /** @brief The member this option describes. */
+        Member member() const { return m_Member; }
+
+        /** @brief Registers this option on a Typed; returns the Argument for further settings. */
+        ArgumentParser::Argument &apply_to(Typed<Options> &cli) const
+        {
+            ArgSpec spec = ArgSpec();
+            spec.names = m_Names;
+            spec.help = m_Help;
+            spec.metavar = m_Metavar;
+            spec.env = m_Env;
+            spec.nargs = m_Nargs;
+            spec.choices = m_Choices;
+            spec.required = m_Required;
+            spec.hidden = m_Hidden;
+            spec.negatable = m_Negatable;
+            spec.global = m_Global;
+            if (m_HasDefault)
+            {
+                spec.default_value = m_Default.c_str();
+            }
+            const bool operand = m_Names.size() == 1 && !m_Names.front().empty() && m_Names.front()[0] != '-';
+            switch (m_Kind)
+            {
+            case detail::OptKind::Flag:
+                spec.action = "store_true";
+                break;
+            case detail::OptKind::Count:
+                spec.action = "count";
+                break;
+            case detail::OptKind::Append:
+                if (operand)
+                {
+                    if (spec.nargs.empty())
+                    {
+                        spec.nargs = "*"; // an operand list: `files...`
+                    }
+                }
+                else
+                {
+                    spec.action = "append";
+                }
+                break;
+            case detail::OptKind::Value:
+                break;
+            }
+            ArgumentParser::Argument &argument = cli.add(m_Member, spec);
+            for (std::size_t i = 0; i < m_Checks.size(); ++i)
+            {
+                argument.check(m_Checks[i].first, m_Checks[i].second);
+            }
+            return argument;
+        }
+
+    private:
+        template <typename Change>
+        Opt with(Change change) const
+        {
+            Opt copy(*this);
+            change(copy);
+            return copy;
+        }
+
+        Member m_Member;
+        std::vector<std::string> m_Names;
+        std::string m_Help, m_Metavar, m_Default, m_Env, m_Nargs;
+        std::vector<std::string> m_Choices;
+        std::vector<std::pair<Validator, std::string>> m_Checks;
+        detail::OptKind m_Kind;
+        bool m_Required = false, m_Hidden = false, m_Negatable = false, m_Global = false, m_HasDefault = false;
+    };
+
+    /**
+     * @brief Describes the option stored in `member`: names, then settings.
+     *
+     * @code
+     * argparse::opt(&Options::jobs, "-j", "--jobs").help("parallel jobs")
+     * argparse::opt(&Options::verbose, "-v", "--verbose")       // a bool: a flag
+     * argparse::opt(&Options::include, "-I", "--include")        // a vector: repeats
+     * argparse::opt(&Options::input, "input").required()         // an operand
+     * @endcode
+     */
+    template <typename Options, typename T, typename... Names>
+    Opt<Options, T> opt(T Options::*member, const Names &...names)
+    {
+        static_assert(sizeof...(Names) >= 1, "argparse::opt() needs at least one name");
+        return Opt<Options, T>(member, std::vector<std::string>{std::string(names)...});
+    }
+
+    /**
+     * @brief A Typed<Options> built from a table of opt() values.
+     *
+     * @code
+     * auto cli = argparse::make_cli<Options>(
+     *     {"tool", "does things", "tool 1.0"},
+     *     argparse::opt(&Options::jobs, "-j", "--jobs").help("parallel jobs"),
+     *     argparse::opt(&Options::verbose, "-v", "--verbose"));
+     * @endcode
+     */
+    template <typename Options, typename... Table>
+    Typed<Options> make_cli(About about, const Table &...table)
+    {
+        Typed<Options> cli(about.program, about.description);
+        if (!about.version.empty())
+        {
+            cli.parser().version(about.version);
+        }
+        cli.add_all(table...);
+        return cli;
+    }
+
+    /**
+     * @brief Declares the options, parses, and returns the filled struct or the reason it failed,
+     * in one call. Help and version come back as a ParseFailure (is_request() is true). To print them
+     * use parse_or_exit(), or make_cli() and ArgumentParser::report().
+     *
+     * @code
+     * auto args = argparse::parse<Options>(argc, argv, {"tool", "does things"},
+     *                                      argparse::opt(&Options::jobs, "-j", "--jobs"));
+     * if (!args) { std::cerr << args.error().message << "\n"; return args.error().exit_code(); }
+     * @endcode
+     */
+    template <typename Options, typename... Table>
+    ARGPARSE_NODISCARD expected<Options, ParseFailure> parse(int argc, char **argv, About about, const Table &...table)
+    {
+        Typed<Options> cli = make_cli<Options>(std::move(about), table...);
+        return cli.try_parse(argc, argv);
+    }
+    /**
+     * @brief The shortest main(): declares, parses, and either returns the struct or prints what run()
+     * would (help and version to stdout, a mistake to stderr) and exits with its status (0 or 2).
+     *
+     * @code
+     * Options args = argparse::parse_or_exit<Options>(argc, argv, {"tool", "does things"},
+     *                                                 argparse::opt(&Options::jobs, "-j", "--jobs"));
+     * @endcode
+     */
+    template <typename Options, typename... Table>
+    Options parse_or_exit(int argc, char **argv, About about, const Table &...table)
+    {
+        Typed<Options> cli = make_cli<Options>(std::move(about), table...);
+        expected<Options, ParseFailure> result = cli.try_parse(argc, argv);
+        if (!result)
+        {
+            std::exit(cli.parser().report(result.error()));
+        }
+        return std::move(*result);
+    }
+
+    template <typename Options, typename... Table>
+    ARGPARSE_NODISCARD expected<Options, ParseFailure> parse(int argc, const char *const *argv, About about,
+                                                             const Table &...table)
+    {
+        return parse<Options>(argc, const_cast<char **>(argv), std::move(about), table...);
+    }
+    template <typename Options, typename... Table>
+    ARGPARSE_NODISCARD expected<Options, ParseFailure> parse(const std::vector<std::string> &tokens, About about,
+                                                             const Table &...table)
+    {
+        Typed<Options> cli = make_cli<Options>(std::move(about), table...);
+        return cli.try_parse(tokens);
+    }
+
+#if ARGPARSE_HAS_REFLECTION
+
+    //-----------------------------------------------------------------------------
+    // [SECTION] Static reflection (opt in, C++26)
+    //-----------------------------------------------------------------------------
+
+    /**
+     * @namespace argparse::attr
+     * @brief Annotations for the members of an options struct: `[[=argparse::attr::help("...")]]`.
+     *
+     * Annotations are read by reflect_cli(). Texts live inside the annotation, so each has a fixed
+     * capacity (help 127 characters, name 47, metavar 31, environment variable 47, nargs 7); a longer
+     * text is a compile error. Use them like this:
+     *
+     * @code
+     * namespace a = argparse::attr;
+     * struct Options {
+     *     [[=a::help("worker threads"), =a::short_name('j'), =a::range(1, 64)]] int jobs = 4;
+     *     [[=a::help("more output")]] bool verbose = false;
+     *     std::string output_dir = "out";                       // --output-dir
+     *     [[=a::positional, =a::help("files to read")]] std::vector<std::string> inputs;
+     * };
+     * @endcode
+     */
+    namespace attr
+    {
+        namespace detail_attr
+        {
+            template <std::size_t N>
+            consteval void copy_text(char (&out)[N], const char *text)
+            {
+                std::size_t i = 0;
+                for (; text[i] != '\0'; ++i)
+                {
+                    if (i + 1 >= N)
+                    {
+                        throw "argparse::attr: the text is longer than an annotation can hold";
+                    }
+                    out[i] = text[i];
+                }
+            }
+        } // namespace detail_attr
+
+        struct Help { char text[128]; };
+        struct Name { char text[48]; };
+        struct Metavar { char text[32]; };
+        struct Env { char text[48]; };
+        struct Nargs { char text[8]; };
+        struct Short { char letter; };
+        struct Range { double low; double high; };
+        struct Positional {};
+        struct Required {};
+        struct Hidden {};
+        struct Negatable {};
+        struct Count {};
+        struct Global {};
+        struct Skip {};
+        struct Named {};
+
+        /** @brief The line shown in --help. */
+        consteval Help help(const char *text) { Help value{}; detail_attr::copy_text(value.text, text); return value; }
+        /** @brief The option's name, without dashes, when the member's name is not the one you want. */
+        consteval Name name(const char *text) { Name value{}; detail_attr::copy_text(value.text, text); return value; }
+        /** @brief The placeholder in usage: `--output FILE`. */
+        consteval Metavar metavar(const char *text) { Metavar value{}; detail_attr::copy_text(value.text, text); return value; }
+        /** @brief An environment variable that supplies the value when the option is not given. */
+        consteval Env env(const char *text) { Env value{}; detail_attr::copy_text(value.text, text); return value; }
+        /** @brief How many values: "+", "*", "?" or a number. */
+        consteval Nargs nargs(const char *text) { Nargs value{}; detail_attr::copy_text(value.text, text); return value; }
+        /** @brief The one-letter name: `-j`. */
+        consteval Short short_name(char letter) { return Short{letter}; }
+        /** @brief Accepts values from low to high (a number member). */
+        consteval Range range(double low, double high) { return Range{low, high}; }
+
+        /** @brief An operand, not an option. A vector member takes all that remain. */
+        inline constexpr Positional positional{};
+        /** @brief Must be given. */
+        inline constexpr Required required{};
+        /** @brief Not shown in --help. */
+        inline constexpr Hidden hidden{};
+        /** @brief A bool member also gets --no-name. */
+        inline constexpr Negatable negatable{};
+        /** @brief An integer member counts occurrences: -vvv. */
+        inline constexpr Count count{};
+        /** @brief Also accepted after a subcommand. */
+        inline constexpr Global global{};
+        /** @brief Leave this member out (also needed for bit-fields and const members). */
+        inline constexpr Skip skip{};
+        /** @brief On an enum: the enumerators are its names on the command line (kebab-case). */
+        inline constexpr Named named{};
+    } // namespace attr
+
+    namespace detail
+    {
+        namespace refl
+        {
+            template <typename A>
+            consteval bool has(std::meta::info item)
+            {
+                return !std::meta::annotations_of_with_type(item, ^^A).empty();
+            }
+            template <typename A>
+            consteval A get(std::meta::info item)
+            {
+                return std::meta::extract<A>(std::meta::annotations_of_with_type(item, ^^A)[0]);
+            }
+
+            /** @brief output_dir, outputDir and OutputDir all become output-dir; HTTPServer becomes http-server. */
+            inline std::string kebab(const char *id)
+            {
+                std::string out;
+                const std::size_t length = std::char_traits<char>::length(id);
+                for (std::size_t i = 0; i < length; ++i)
+                {
+                    const char c = id[i];
+                    if (c == '_')
+                    {
+                        if (!out.empty() && out.back() != '-')
+                        {
+                            out += '-';
+                        }
+                        continue;
+                    }
+                    const bool upper = c >= 'A' && c <= 'Z';
+                    if (upper)
+                    {
+                        const char before = i > 0 ? id[i - 1] : '\0';
+                        const char after = i + 1 < length ? id[i + 1] : '\0';
+                        const bool word_start = (before >= 'a' && before <= 'z') || (before >= '0' && before <= '9') ||
+                                                ((before >= 'A' && before <= 'Z') && (after >= 'a' && after <= 'z'));
+                        if (word_start && !out.empty() && out.back() != '-')
+                        {
+                            out += '-';
+                        }
+                        out += static_cast<char>(c - 'A' + 'a');
+                    }
+                    else
+                    {
+                        out += c;
+                    }
+                }
+                while (!out.empty() && out.back() == '-')
+                {
+                    out.pop_back();
+                }
+                return out;
+            }
+
+            template <typename Options>
+            consteval auto members()
+            {
+                return std::define_static_array(
+                    std::meta::nonstatic_data_members_of(^^Options, std::meta::access_context::current()));
+            }
+
+            template <std::meta::info M>
+            using member_type = std::remove_cv_t<std::remove_reference_t<typename[:std::meta::type_of(M):]>>;
+
+            /** @brief The option for one member, built from its name, type and annotations. */
+            template <typename Options, std::meta::info M>
+            Opt<Options, member_type<M>> option_for()
+            {
+                using T = member_type<M>;
+                static_assert(!std::meta::is_const(M) && !std::meta::is_bit_field(M),
+                              "argparse: a const member or a bit-field cannot be an option; mark it [[=argparse::attr::skip]]");
+                static_assert(std::meta::has_identifier(M), "argparse: an unnamed member cannot be an option");
+                constexpr auto pointer = &[:M:];
+
+                const std::string id = refl::kebab(std::meta::identifier_of(M).data());
+                std::string name = id;
+                if constexpr (has<attr::Name>(M))
+                {
+                    name = get<attr::Name>(M).text;
+                }
+                std::vector<std::string> names;
+                if constexpr (has<attr::Positional>(M))
+                {
+                    names.push_back(name);
+                }
+                else
+                {
+                    if constexpr (has<attr::Short>(M))
+                    {
+                        names.push_back(std::string("-") + get<attr::Short>(M).letter);
+                    }
+                    if (name.size() == 1 && !has<attr::Name>(M) && names.empty())
+                    {
+                        names.push_back("-" + name); // a member called `v` is -v
+                    }
+                    else
+                    {
+                        names.push_back("--" + name);
+                    }
+                }
+
+                Opt<Options, T> option(pointer, std::move(names));
+                if constexpr (has<attr::Help>(M))
+                {
+                    option = option.help(get<attr::Help>(M).text);
+                }
+                if constexpr (has<attr::Metavar>(M))
+                {
+                    option = option.metavar(get<attr::Metavar>(M).text);
+                }
+                if constexpr (has<attr::Env>(M))
+                {
+                    option = option.env(get<attr::Env>(M).text);
+                }
+                if constexpr (has<attr::Nargs>(M))
+                {
+                    option = option.nargs(get<attr::Nargs>(M).text);
+                }
+                if constexpr (has<attr::Required>(M))
+                {
+                    option = option.required();
+                }
+                if constexpr (has<attr::Hidden>(M))
+                {
+                    option = option.hidden();
+                }
+                if constexpr (has<attr::Negatable>(M))
+                {
+                    option = option.negatable();
+                }
+                if constexpr (has<attr::Global>(M))
+                {
+                    option = option.global();
+                }
+                if constexpr (has<attr::Count>(M))
+                {
+                    option = option.count();
+                }
+                if constexpr (has<attr::Range>(M))
+                {
+                    static_assert(std::is_arithmetic<T>::value && !std::is_same<T, bool>::value,
+                                  "argparse::attr::range() needs a number member");
+                    constexpr attr::Range limits = get<attr::Range>(M);
+                    option = option.check(validators::range<T>(static_cast<T>(limits.low), static_cast<T>(limits.high)));
+                }
+                return option;
+            }
+
+            /** @brief Applies `entry` when it describes the same member as `pointer`. */
+            template <typename Options, typename U, typename P>
+            bool apply_if_same(Typed<Options> &cli, const Opt<Options, U> &entry, P Options::*pointer, bool &used)
+            {
+                if constexpr (std::is_same<U, P>::value)
+                {
+                    if (entry.member() == pointer)
+                    {
+                        entry.apply_to(cli);
+                        used = true;
+                        return true;
+                    }
+                }
+                return false;
+            }
+        } // namespace refl
+    }     // namespace detail
+
+    /**
+     * @brief Names an enum's values from its enumerators, so `--level high` works with no table:
+     * `Low`, `Medium` and `High` become "low", "medium" and "high" (PascalCase and snake_case turn into
+     * kebab-case, and `[[=argparse::attr::name("x")]]` on an enumerator picks the text). Two ways to use it:
+     *
+     * @code
+     * enum class [[=argparse::attr::named]] Level { Low, Medium, High };        // on the declaration
+     *
+     * enum class Mode { Fast, Safe };                                           // or from outside
+     * template <> struct argparse::enum_names<Mode> : argparse::reflected_enum_names<Mode> {};
+     * @endcode
+     */
+    template <typename E>
+    struct reflected_enum_names
+    {
+        static_assert(std::is_enum<E>::value, "argparse::reflected_enum_names<E> needs an enum");
+        static std::vector<std::pair<std::string, E>> values()
+        {
+            std::vector<std::pair<std::string, E>> out;
+            template for (constexpr auto e : std::define_static_array(std::meta::enumerators_of(^^E)))
+            {
+                std::string text = detail::refl::kebab(std::meta::identifier_of(e).data());
+                if constexpr (detail::refl::has<attr::Name>(e))
+                {
+                    text = detail::refl::get<attr::Name>(e).text;
+                }
+                out.emplace_back(std::move(text), [:e:]);
+            }
+            return out;
+        }
+    };
+
+    /** @brief An enum declared with [[=argparse::attr::named]] is named without any further code. */
+    template <typename E>
+        requires(std::is_enum<E>::value && detail::refl::has<attr::Named>(^^E))
+    struct enum_names<E, void> : reflected_enum_names<E>
+    {
+    };
+
+    /**
+     * @brief A Typed<Options> whose options are the public members of Options, in declaration order.
+     *
+     * Names come from the members (`output_dir` is `--output-dir`, a one-letter member is `-v`), the kind
+     * from the type (a bool is a flag, a vector repeats), defaults from the members' own initial values,
+     * and everything else from argparse::attr annotations. Entries of an opt() table replace the
+     * reflected option for the same member, so you can reflect most of a struct and spell out the rest:
+     *
+     * @code
+     * auto cli = argparse::reflect_cli<Options>({"tool", "does things", "tool 1.0"},
+     *     argparse::opt(&Options::jobs, "-j", "--jobs").check(argparse::validators::range(1, 64)));
+     * @endcode
+     */
+    template <typename Options, typename... Table>
+    Typed<Options> reflect_cli(About about, const Table &...table)
+    {
+        Typed<Options> cli = make_cli<Options>(std::move(about));
+        bool used[sizeof...(Table) + 1] = {};
+        template for (constexpr auto m : detail::refl::members<Options>())
+        {
+            if constexpr (!detail::refl::has<attr::Skip>(m))
+            {
+                using T = detail::refl::member_type<m>;
+                constexpr T Options::*pointer = &[:m:];
+                bool replaced = false;
+                std::size_t index = 0;
+                ((replaced = detail::refl::apply_if_same(cli, table, pointer, used[index++]) || replaced), ...);
+                if (!replaced)
+                {
+                    detail::refl::option_for<Options, m>().apply_to(cli);
+                }
+            }
+        }
+        std::size_t index = 0;
+        (void)index;
+        ((used[index++] ? void() : void(table.apply_to(cli))), ...);
+        return cli;
+    }
+
+    /** @brief reflect_cli() and parse in one call; see parse(). */
+    template <typename Options, typename... Table>
+    ARGPARSE_NODISCARD expected<Options, ParseFailure> reflect_parse(int argc, char **argv, About about,
+                                                                     const Table &...table)
+    {
+        return reflect_cli<Options>(std::move(about), table...).try_parse(argc, argv);
+    }
+    template <typename Options, typename... Table>
+    ARGPARSE_NODISCARD expected<Options, ParseFailure> reflect_parse(int argc, const char *const *argv, About about,
+                                                                     const Table &...table)
+    {
+        return reflect_parse<Options>(argc, const_cast<char **>(argv), std::move(about), table...);
+    }
+    template <typename Options, typename... Table>
+    ARGPARSE_NODISCARD expected<Options, ParseFailure> reflect_parse(const std::vector<std::string> &tokens, About about,
+                                                                     const Table &...table)
+    {
+        return reflect_cli<Options>(std::move(about), table...).try_parse(tokens);
+    }
+
+    /** @brief reflect_cli(), parse, and exit with the usual output for help, version and mistakes; see parse_or_exit(). */
+    template <typename Options, typename... Table>
+    Options reflect_parse_or_exit(int argc, char **argv, About about, const Table &...table)
+    {
+        Typed<Options> cli = reflect_cli<Options>(std::move(about), table...);
+        expected<Options, ParseFailure> result = cli.try_parse(argc, argv);
+        if (!result)
+        {
+            std::exit(cli.parser().report(result.error()));
+        }
+        return std::move(*result);
+    }
+
+#endif // ARGPARSE_HAS_REFLECTION
 
 #if ARGPARSE_HAS_SCHEMA
 
@@ -3692,7 +5735,9 @@ namespace argparse
                 T value{};
                 bool provided = false;
             };
-            constexpr std::uint32_t kNull = 0xFFFFFFFFu;
+            // An enumerator, not a namespace-scope constexpr: that has internal linkage, and a
+            // function that uses it would expose a TU-local entity when the header is wrapped in a module.
+            enum : std::uint32_t { kNull = 0xFFFFFFFFu };
             struct ListSlot
             {
                 std::uint32_t head = kNull;
@@ -3953,7 +5998,7 @@ namespace argparse
                 {
                     for (const char c : text)
                     {
-                        if (length + 1 < capacity)
+                        if (capacity != 0 && length < capacity - 1) // no wrap-around, unlike `length + 1 < capacity`
                         {
                             buffer[length] = c;
                         }
@@ -5810,7 +7855,7 @@ namespace argparse
         return *this;
     }
 
-    ARGPARSE_INLINE ArgumentParser &ArgumentParser::interactive(InteractiveHandler handler)
+    ARGPARSE_INLINE ArgumentParser &ArgumentParser::interactive(InteractiveCallback handler)
     {
         m_InteractiveHandler = std::move(handler);
         return *this;
@@ -7673,7 +9718,7 @@ namespace argparse
                     bool valid = false;
                     try
                     {
-                        valid = validator.callback(value);
+                        valid = validator.predicate(value);
                     }
                     catch (const ArgumentError &)
                     {
@@ -7859,7 +9904,7 @@ namespace argparse
         return false;
     }
 
-    ARGPARSE_INLINE ArgumentParser &ArgumentParser::add_source(ValueProvider source,
+    ARGPARSE_INLINE ArgumentParser &ArgumentParser::add_source(detail::callback_for<ValueProvider> source,
                                                                bool above_environment)
     {
         if (!source)
@@ -7889,7 +9934,7 @@ namespace argparse
         return *this;
     }
 
-    ARGPARSE_INLINE ArgumentParser &ArgumentParser::help_renderer(HelpRenderer renderer)
+    ARGPARSE_INLINE ArgumentParser &ArgumentParser::help_renderer(detail::callback_for<HelpRenderer> renderer)
     {
         Hooks &state = hooks();
         state.help_renderer = std::move(renderer);
@@ -7897,7 +9942,7 @@ namespace argparse
         return *this;
     }
 
-    ARGPARSE_INLINE ArgumentParser &ArgumentParser::error_formatter(ErrorFormatter formatter)
+    ARGPARSE_INLINE ArgumentParser &ArgumentParser::error_formatter(detail::callback_for<ErrorFormatter> formatter)
     {
         hooks().error_formatter = std::move(formatter);
         return *this;
@@ -7929,7 +9974,7 @@ namespace argparse
         return *this;
     }
 
-    ARGPARSE_INLINE ArgumentParser &ArgumentParser::on_run(CommandHandler handler)
+    ARGPARSE_INLINE ArgumentParser &ArgumentParser::on_run(detail::callback_for<CommandHandler> handler)
     {
         hooks().handler = std::move(handler);
         return *this;
@@ -7939,22 +9984,35 @@ namespace argparse
                                             std::ostream &err)
     {
         const ParseResult result = try_parse_args(argc, argv);
-        if (result.code == ErrorCode::HelpRequested)
-        {
-            active_command().print_help(out);
-            return 0;
-        }
-        if (result.code == ErrorCode::VersionRequested)
-        {
-            out << result.message << '\n';
-            return 0;
-        }
         if (!result)
         {
-            err << active_command().format_error(ArgumentError(result.message, result.code));
-            return 2;
+            return report(ParseFailure(result.code, result.message), out, err);
         }
         return invoke(*result, nullptr, out);
+    }
+
+    ARGPARSE_INLINE std::string ArgumentParser::report_text(const ParseFailure &failure, bool &to_out)
+    {
+        to_out = true;
+        if (failure.code == ErrorCode::HelpRequested)
+        {
+            return active_command().format_help();
+        }
+        if (failure.code == ErrorCode::VersionRequested)
+        {
+            return failure.message + '\n';
+        }
+        to_out = false;
+        return active_command().format_error(ArgumentError(failure.message, failure.code));
+    }
+
+    ARGPARSE_INLINE int ArgumentParser::report(const ParseFailure &failure, std::ostream &out,
+                                               std::ostream &err)
+    {
+        bool to_out = false;
+        const std::string text = report_text(failure, to_out);
+        (to_out ? out : err) << text;
+        return failure.exit_code();
     }
 
     ARGPARSE_INLINE int ArgumentParser::invoke(const Namespace &args, const Context *parent,
@@ -8163,7 +10221,7 @@ namespace argparse
     }
 
     ARGPARSE_INLINE std::string ArgumentParser::render_model(const ArgumentParser &parser,
-                                                             const HelpRenderer &renderer,
+                                                             const detail::callback_for<HelpRenderer> &renderer,
                                                              optional<bool> show_hidden)
     {
         return renderer(parser.help_model(show_hidden));
@@ -8864,7 +10922,7 @@ namespace argparse
     }
 
     ARGPARSE_INLINE ArgumentParser::Argument &ArgumentParser::Argument::check(
-        std::function<bool(const std::string &)> validator,
+        callback<bool(const std::string &)> validator,
         const std::string &message)
     {
         if (!validator)
@@ -8944,6 +11002,105 @@ namespace argparse
 #endif // definitions
 
 } // namespace argparse
+
+#if ARGPARSE_HAS_FORMAT
+
+/** @brief std::format support: "{}" of an ErrorCode is its name, of a ParseFailure its message ("{:c}": name, then message). */
+template <>
+struct std::formatter<argparse::ErrorCode> : std::formatter<std::string_view>
+{
+    auto format(argparse::ErrorCode code, std::format_context &context) const
+    {
+        return std::formatter<std::string_view>::format(argparse::error_code_name(code), context);
+    }
+};
+
+template <>
+struct std::formatter<argparse::ParseFailure>
+{
+    bool m_WithCode = false;
+
+    constexpr std::format_parse_context::iterator parse(std::format_parse_context &context)
+    {
+        auto it = context.begin();
+        if (it != context.end() && *it == 'c')
+        {
+            m_WithCode = true;
+            ++it;
+        }
+        if (it != context.end() && *it != '}')
+        {
+            throw std::format_error("argparse::ParseFailure: the only format option is 'c'");
+        }
+        return it;
+    }
+    auto format(const argparse::ParseFailure &failure, std::format_context &context) const
+    {
+        if (m_WithCode)
+        {
+            return std::format_to(context.out(), "{}: {}", argparse::error_code_name(failure.code), failure.message);
+        }
+        return std::format_to(context.out(), "{}", failure.message);
+    }
+};
+
+/** @brief "{}" is the help text, "{:u}" the usage line. */
+template <>
+struct std::formatter<argparse::ArgumentParser>
+{
+    bool m_Usage = false;
+
+    constexpr std::format_parse_context::iterator parse(std::format_parse_context &context)
+    {
+        auto it = context.begin();
+        if (it != context.end() && *it == 'u')
+        {
+            m_Usage = true;
+            ++it;
+        }
+        if (it != context.end() && *it != '}')
+        {
+            throw std::format_error("argparse::ArgumentParser: the only format option is 'u'");
+        }
+        return it;
+    }
+    auto format(const argparse::ArgumentParser &parser, std::format_context &context) const
+    {
+        return std::format_to(context.out(), "{}", m_Usage ? parser.format_usage() : parser.format_help());
+    }
+};
+
+/** @brief "{}" is 4 GiB, "{:e}" the exact text 4GiB, "{:b}" the number of bytes. */
+template <>
+struct std::formatter<argparse::ByteSize>
+{
+    char m_Style = 'h';
+
+    constexpr std::format_parse_context::iterator parse(std::format_parse_context &context)
+    {
+        auto it = context.begin();
+        if (it != context.end() && (*it == 'e' || *it == 'b'))
+        {
+            m_Style = *it;
+            ++it;
+        }
+        if (it != context.end() && *it != '}')
+        {
+            throw std::format_error("argparse::ByteSize: the format options are 'e' and 'b'");
+        }
+        return it;
+    }
+    auto format(const argparse::ByteSize &size, std::format_context &context) const
+    {
+        if (m_Style == 'b')
+        {
+            return std::format_to(context.out(), "{}", size.bytes);
+        }
+        return std::format_to(context.out(), "{}", m_Style == 'e' ? size.exact() : size.human());
+    }
+};
+
+#endif // ARGPARSE_HAS_FORMAT
 
 #endif // DJOEZEKE_ARGPARSE_ARGPARSE_H
 

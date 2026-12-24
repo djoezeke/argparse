@@ -528,7 +528,11 @@ static void registration_errors()
     CHECK(&p.add_subcommand("b") == &p.add_subcommand("build", "Build it"));
     Arg &x = p.add_argument("-y", "--long-name", "--second");
     out(x.dest() + " " + join(x.option_names()));
+#if defined(ARGPARSE_HAS_MOVE_ONLY_FUNCTION) && ARGPARSE_HAS_MOVE_ONLY_FUNCTION
+    Arg copy; // C++23: Argument is move-only, so there is no copy to make; a free-standing one stands in
+#else
     Arg copy = x; // Argument stays copyable
+#endif
     copy.help("changed copy");
     out(p.format_help());
 
